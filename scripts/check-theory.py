@@ -60,4 +60,39 @@ assert cards['definition-3-1']['title']=='Связное множество'
 assert cards['definition-14-1']['title']=='Мероморфная функция'
 assert cards['theorem-11-2']['locations']['program'][0]['section']==8
 assert cards['theorem-11-2']['locations']['tickets'][0]['section']==17
+corrected=json.loads((root/'data/theory-corrected.json').read_text())
+meta=corrected['doc']
+path=root/meta['file'].removeprefix('./')
+assert hashlib.sha256(path.read_bytes()).hexdigest()==meta['sha256']
+doc=fitz.open(path)
+assert len(doc)==meta['pages']==len(meta['pageIndex'])==138
+assert len(meta['sections'])==32
+assert [s['start'] for s in meta['sections']]==[entry[2] for entry in doc.get_toc()]
+assert meta['sections'][0]['start']==3 and meta['sections'][-1]['end']==len(doc)
+for i,s in enumerate(meta['sections'],1):
+    assert s['id']==i
+    assert doc[s['start']-1].get_text().startswith(f'Билет {i}.')
+    expected_end=meta['sections'][i]['start']-1 if i<32 else len(doc)
+    assert s['end']==expected_end
+    assert all(p['section']==i for p in meta['pageIndex'][s['start']-1:s['end']])
+    assert all(cid in corrected['answers'] for cid in s['claimIds'])
+for page,entry in zip(doc,meta['pageIndex'],strict=True):
+    assert entry['text']
+    for source,link in zip(page.get_links(),entry['links'],strict=True):
+        x0,y0,x1,y1=link['rect']
+        assert 0<=x0<x1<=entry['width'] and 0<=y0<y1<=entry['height']
+        assert link['doc']=='corrected' and link['page']==source['page']+1
+        assert 0<=link['y']<=meta['pageIndex'][source['page']]['height']
+        assert abs(link['y']-(doc[source['page']].rect.height-source['to'].y))<.01
+assert len(corrected['answers'])==171
+for cid,answer in corrected['answers'].items():
+    assert cid in cards and answer['segments'] and answer['locations']
+    for seg in answer['segments']:
+        p=meta['pageIndex'][seg['page']-1]
+        x0,y0,x1,y1=seg['rect']
+        assert 0<=x0<x1<=p['width'] and 0<=y0<y1<=p['height']
+    for loc in answer['locations']:
+        p=meta['pageIndex'][loc['page']-1]
+        assert p['section']==loc['section'] and any(c['id']==cid for c in p['claims'])
 print(f'Theory source OK: 20 topics, 32 tickets, 25 book chapters, 405 PDF pages, 172 statement cards, {total_links} valid links')
+print('Corrected edition OK: 32 tickets, 138 PDF pages, 171 statement cards, all PDF links preserved')

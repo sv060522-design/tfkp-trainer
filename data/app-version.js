@@ -1,1 +1,1 @@
-window.TFKP_BUILD = '2026-10-10-v39';
+window.TFKP_BUILD = '2026-12-03-v40';

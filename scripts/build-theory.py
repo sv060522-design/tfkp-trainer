@@ -5,6 +5,7 @@ Displayed content comes from the embedded PDFs. Coordinates are in PDF points;
 the search text is never used to reconstruct a formula. Source files are immutable.
 """
 import hashlib
+import argparse
 import json
 import re
 import shutil
@@ -234,6 +235,111 @@ def segments_after(doc, lines, start_page, start_line, limit_page):
 def section_for(sections,page):
     return next((s for s in sections if s['start']<=page<=s['end']),None)
 
+def corrected_segments(doc, lines, start_page, start_line, end, color):
+    """Crop the contiguous definition or statement in the corrected edition."""
+    segments = []
+    for pi in range(start_page, end):
+        page = doc[pi]
+        selected = []
+        finished = False
+        for li, line in enumerate(lines[pi]):
+            if pi == start_page and li < start_line:
+                continue
+            if line['rect'][1] > page.rect.height - 38:
+                continue
+            first = (pi, li) == (start_page, start_line)
+            if not first and (color not in line['colors'] or HEAD.match(line['text'])):
+                finished = True
+                break
+            selected.append(line['rect'])
+        if selected:
+            top = max(0, min(rect[1] for rect in selected) - 3)
+            bottom = min(page.rect.height, max(rect[3] for rect in selected) + 4)
+            left = max(0, min(38, min(rect[0] for rect in selected) - 4))
+            right = min(page.rect.width, max(page.rect.width - 38, max(rect[2] for rect in selected) + 4))
+            segments.append({'page': pi + 1, 'rect': [round(n, 2) for n in (left, top, right, bottom)]})
+        if finished or not selected:
+            break
+    return segments
+
+def build_corrected():
+    legacy = json.loads((ROOT / 'data/theory.json').read_text())
+    cards = {card['key']: card for card in legacy['cards']}
+    filename = 'sources/tfkp-tickets-corrected.pdf'
+    path = ROOT / filename
+    doc = fitz.open(path)
+    toc = doc.get_toc()
+    assert len(toc) == 32
+    sections = []
+    for index, (_, heading, start) in enumerate(toc):
+        number = index + 1
+        prefix = f'{number}. '
+        page = doc[start - 1]
+        assert heading.startswith(prefix) and page.get_text().startswith(f'Билет {number}.')
+        source = re.search(r'^Хасанов:[^\n]*', page.get_text(), re.M)
+        end = toc[index + 1][2] - 1 if number < len(toc) else len(doc)
+        sections.append({
+            'id': number, 'title': heading.removeprefix(prefix), 'start': start, 'end': end,
+            'source': source[0] if source else '',
+            'programIds': legacy['docs']['tickets']['sections'][index]['programIds'],
+            'claimIds': [], 'references': [],
+        })
+
+    lines = [page_lines(page) for page in doc]
+    pages = []
+    answers = {}
+    statement_colors = {PURPLE, 0x713747}
+    for pi, page in enumerate(doc):
+        page_number = pi + 1
+        section = section_for(sections, page_number)
+        links = []
+        claims = []
+        pages.append({
+            'width': round(page.rect.width, 2), 'height': round(page.rect.height, 2),
+            'text': clean(re.sub(r'(?<=\w)-\s*\n\s*(?=[а-яё])', '', page.get_text())),
+            'section': section['id'] if section else None, 'links': links, 'claims': claims,
+        })
+        for link in page.get_links():
+            target_page = link['page'] + 1
+            assert 1 <= target_page <= len(doc)
+            # PyMuPDF exposes named destinations in PDF coordinates (origin at bottom left).
+            y = doc[target_page - 1].rect.height - link['to'].y
+            links.append({
+                'rect': [round(n, 2) for n in link['from']], 'doc': 'corrected',
+                'page': target_page, 'y': round(max(0, y), 2),
+                'label': clean(page.get_textbox(fitz.Rect(link['from']) + (-2, -3, 2, 3)))
+                         or f'Перейти на страницу {target_page}',
+            })
+        if not section:
+            continue
+        for li, line in enumerate(lines[pi]):
+            match = HEAD.match(line['text'])
+            colors = line['colors'] & statement_colors
+            if not match or not colors:
+                continue
+            card = cards[claim_key(*match.groups())]
+            cid = card['id']
+            rect = [round(n, 2) for n in line['rect']]
+            claims.append({'id': cid, 'rect': rect})
+            if cid not in section['claimIds']:
+                section['claimIds'].append(cid)
+            if cid not in answers:
+                answers[cid] = {
+                    'locations': [],
+                    'segments': corrected_segments(doc, lines, pi, li, section['end'], min(colors)),
+                }
+            answers[cid]['locations'].append({
+                'doc': 'corrected', 'page': page_number, 'y': rect[1], 'section': section['id'],
+            })
+    result = {
+        'doc': {'file': './' + filename, 'pages': len(doc), 'sections': sections,
+                'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'pageIndex': pages},
+        'answers': answers,
+    }
+    (ROOT / 'data/theory-corrected.json').write_text(
+        json.dumps(result, ensure_ascii=False, separators=(',', ':')) + '\n')
+    print(f'Corrected edition: {len(sections)} tickets, {len(pages)} pages, {len(answers)} cards')
+
 def main():
     (ROOT/'sources').mkdir(exist_ok=True)
     sources={'program':WORK/'upload/02-tfkp_20_full.pdf',
@@ -365,4 +471,10 @@ def main():
     (ROOT/'audit/theory-2026-10-09.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2)+'\n')
     print(json.dumps(summary,ensure_ascii=False,indent=2))
 
-if __name__=='__main__':main()
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--corrected', action='store_true', help='Index the corrected ticket PDF')
+    if parser.parse_args().corrected:
+        build_corrected()
+    else:
+        main()

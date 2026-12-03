@@ -3,7 +3,10 @@
   'use strict';
   const KEY = 'tfkp-trainer-theory-progress-v1';
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const MODES = {program:'По программе · 20 тем', tickets:'По билетам · 32', quiz:'Самопроверка', book:'Учебник Хасанова'};
+  const MODES = {corrected:'Билеты · исправленные', tickets:'Билеты · прежняя версия', program:'По программе · 20 тем', quiz:'Самопроверка', book:'Учебник Хасанова'};
+  const DOCUMENT_LABELS = {corrected:'Исправленные билеты', tickets:'Прежние билеты', program:'Программа Волкова', book:'Учебник Хасанова'};
+  const ticketMode = mode => mode==='corrected'||mode==='tickets';
+  const searchText = text => String(text??'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\s+/g,' ').trim();
   let data, dataPromise, pdfLibPromise, observer, version = 0, active = false, lastTask = '';
   let query = '', quizType = 'all', quizTopic = 'all', quizStatus = 'all', quizReveal = false;
   let quizScopeDoc = 'program', quizSort = 'program', quizSearch = '', quizOnlySelected = false;
@@ -33,12 +36,12 @@
     if (['program','name','status','random'].includes(prefs.sort)) quizSort=prefs.sort;
     if (['fit','1','1.5','2'].includes(prefs.zoom)) zoom=prefs.zoom;
     quizOnlySelected=!!prefs.onlySelected;
-    if(['program','tickets','book'].includes(prefs.scopeDoc))quizScopeDoc=prefs.scopeDoc;
+    if(Object.hasOwn(DOCUMENT_LABELS,prefs.scopeDoc))quizScopeDoc=prefs.scopeDoc;
     if(prefs.topic==='all'||/^\d{1,2}$/.test(prefs.topic||''))quizTopic=prefs.topic;
     if(['all','definition','theorem'].includes(prefs.type))quizType=prefs.type;
     if(['all','new','repeat','known'].includes(prefs.status))quizStatus=prefs.status;
     if(typeof prefs.search==='string')quizSearch=prefs.search.slice(0,200);
-    if (isObject(prefs.routes)) for (const mode of ['program','tickets','book','quiz']) {
+    if (isObject(prefs.routes)) for (const mode of Object.keys(MODES)) {
       if (prefs.routes[mode]?.mode===mode) lastRoutes[mode]=prefs.routes[mode];
     }
   } catch {}
@@ -59,19 +62,20 @@
   }
   function route() {
     const p = new URLSearchParams(location.hash.slice(1));
-    const mode = Object.hasOwn(MODES,p.get('mode')) ? p.get('mode') : 'program';
-    return {mode, item:Math.max(1,Number(p.get('item'))||1), page:Math.min(data?.docs[mode]?.pages||9999,Math.max(0,Math.floor(Number(p.get('page'))||0))), claim:p.get('claim')||'',card:p.get('card')||'',scope:p.get('scope')||''};
+    const mode = Object.hasOwn(MODES,p.get('mode')) ? p.get('mode') : 'corrected';
+    const y = Number(p.get('y'));
+    return {mode, item:Math.max(1,Number(p.get('item'))||1), page:Math.min(data?.docs[mode]?.pages||9999,Math.max(0,Math.floor(Number(p.get('page'))||0))), y:Number.isFinite(y)&&y>0?y:0, claim:p.get('claim')||'',card:p.get('card')||'',scope:p.get('scope')||''};
   }
   function hashFor(r) {
     const p=new URLSearchParams({section:'theory',mode:r.mode,item:String(r.item||1)});
-    if(r.page)p.set('page',r.page); if(r.claim)p.set('claim',r.claim); if(r.card)p.set('card',r.card); if(r.scope)p.set('scope',r.scope);
+    if(r.page)p.set('page',r.page); if(r.y)p.set('y',r.y); if(r.claim)p.set('claim',r.claim); if(r.card)p.set('card',r.card); if(r.scope)p.set('scope',r.scope);
     return '#'+p.toString();
   }
   function navigate(r) {
     const before=location.hash;
     if (isActive()) lastRoutes[route().mode]=route();
     history.replaceState({...history.state,tfkpScroll:window.scrollY,tfkpQuery:query,tfkpUI:uiState()},'',location.href);
-    history.pushState({tfkpReturn:before,tfkpScroll:0},'',hashFor(r));
+    history.pushState({tfkpReturn:before},'',hashFor(r));
     query=''; savePreferences(); render(); window.scrollTo({top:0});
   }
   function getSection(mode,item) {
@@ -80,27 +84,42 @@
   function cardById(id) { return data.cards.find(c=>c.id===id); }
   function locationFor(card,preferred) {
     if(!card)return null;
-    return card.locations[preferred]?.[0] || card.locations.program?.[0] || card.locations.tickets?.[0];
+    const current=route();
+    const locations=card.locations[preferred];
+    return (preferred==='corrected'&&current.mode===preferred&&locations?.find(l=>l.section===current.item)) ||
+      locations?.[0] || card.locations.program?.[0] || card.locations.tickets?.[0];
   }
   function openClaim(id,preferred=route().mode) {
     const card=cardById(id); if(!card)return;
     const loc=locationFor(card,preferred); if(!loc)return;
     navigate({mode:loc.doc,item:loc.section,page:loc.page,claim:id});
   }
-  function openPage(doc,page) {
+  function pageRoute(doc,page,y=0) {
+    const section=data.docs[doc].sections.find(s=>s.start<=page&&s.end>=page);
+    return {mode:doc,item:section?.id||1,page:Number(page),y};
+  }
+  function openPage(doc,page,y=0) {
     if(!data.docs[doc] || !Number.isInteger(Number(page)) || page<1 || page>data.docs[doc].pages)return;
-    const s=data.docs[doc].sections.find(s=>s.start<=page&&s.end>=page);
-    navigate({mode:doc,item:s?.id||1,page:Number(page)});
+    navigate(pageRoute(doc,page,y));
   }
   function header() {
-    return `<header class="topbar"><div class="brand"><h1>ТФКП — подготовка</h1><p>ФЭФМ МФТИ · теория и задачи</p></div><nav class="section-switch" aria-label="Раздел подготовки"><a href="${E(lastTask||'#task=2024-2025-osen-v1-n1')}">Задачи</a><a class="active" aria-current="page" href="${E(hashFor(lastRoutes[route().mode]||{mode:'program',item:1}))}">Теория</a></nav><div class="nav"><button data-action="back" ${history.state?.tfkpReturn?'':'disabled'}>← К месту чтения</button><button data-action="copy">Ссылка</button><button data-sync-action="open" class="account-open">${E(window.TFKPSync?.buttonLabel()||'Вход и синхронизация')}</button></div></header>`;
+    return `<header class="topbar"><div class="brand"><h1>ТФКП — подготовка</h1><p>ФЭФМ МФТИ · теория и задачи</p></div><nav class="section-switch" aria-label="Раздел подготовки"><a href="${E(lastTask||'#task=2024-2025-osen-v1-n1')}">Задачи</a><a class="active" aria-current="page" href="${E(location.hash||hashFor({mode:'corrected'}))}">Теория</a></nav><div class="nav"><button data-action="back" ${history.state?.tfkpReturn?'':'disabled'}>← К месту чтения</button><button data-action="copy">Ссылка</button><button data-sync-action="open" class="account-open">${E(window.TFKPSync?.buttonLabel()||'Вход и синхронизация')}</button></div></header>`;
   }
   async function loadData() {
     if(data)return data;
-    dataPromise ||= fetch('./data/theory.json').then(async r=>{
+    const load = async file => {
+      const r=await fetch(file);
       if(!r.ok)throw Error('Теория не загрузилась');
-      const v=await r.json();
-      if(v.schemaVersion!==1 || !Array.isArray(v.cards) || !v.docs?.program || v.docs.program.sections.length!==20 || v.docs.tickets.sections.length!==32)throw Error('Формат теории не распознан');
+      return r.json();
+    };
+    dataPromise ||= Promise.all([load('./data/theory.json'),load('./data/theory-corrected.json')]).then(([v,corrected])=>{
+      if(v.schemaVersion!==1 || !Array.isArray(v.cards) || !v.docs?.program || v.docs.program.sections.length!==20 ||
+        v.docs.tickets.sections.length!==32 || corrected.doc?.sections.length!==32 || !isObject(corrected.answers))throw Error('Формат теории не распознан');
+      v.docs={corrected:corrected.doc,...v.docs};
+      for(const card of v.cards){
+        const answer=corrected.answers[card.id];
+        if(answer){card.locations.corrected=answer.locations;card.correctedSegments=answer.segments;}
+      }
       data=v;return v;
     }).catch(e=>{dataPromise=null;throw e;});
     return dataPromise;
@@ -120,17 +139,28 @@
     return `<nav class="theory-tabs" aria-label="Способ изучения теории">${Object.entries(MODES).map(([key,label])=>`<button class="${key===r.mode?'primary':''}" data-action="mode" data-mode="${key}" aria-pressed="${key===r.mode}">${label}</button>`).join('')}</nav>`;
   }
   function searchResults(r) {
-    if(!query.trim())return '';
-    const q=query.toLocaleLowerCase('ru');
-    const cards=data.cards.filter(c=>[c.title,c.label,c.heading,c.text].join(' ').toLocaleLowerCase('ru').includes(q));
-    const sections=Object.entries(data.docs).flatMap(([doc,m])=>m.sections.filter(s=>[s.title,s.text].join(' ').toLocaleLowerCase('ru').includes(q)).map(s=>({doc,s})));
-    const pages=Object.entries(data.docs).flatMap(([doc,m])=>m.pageIndex.map((p,i)=>({doc,page:i+1,text:p.text})).filter(p=>p.text.toLocaleLowerCase('ru').includes(q))).slice(0,30);
-    return `<section class="theory-search-results"><h3>Результаты поиска</h3><p class="task-meta">${cards.length} утверждений · ${sections.length} разделов</p>${cards.slice(0,25).map(c=>`<button class="theory-search-hit" data-action="claim" data-id="${c.id}" data-doc="${r.mode}"><strong>${E(c.title)}</strong><small>${E(c.label)}</small></button>`).join('')}${sections.slice(0,15).map(({doc,s})=>`<button class="theory-search-hit" data-action="section" data-mode="${doc}" data-item="${s.id}">${doc==='tickets'?'Билет':doc==='program'?'Тема':'§'} ${s.id}. ${E(s.title)}</button>`).join('')}<details><summary>Найденные страницы · ${pages.length}${pages.length===30?' +':''}</summary>${pages.map(p=>`<button class="theory-search-hit" data-action="page" data-doc="${p.doc}" data-page="${p.page}">${p.doc==='book'?'Хасанов':p.doc==='program'?'Программа':'Билеты'} · с. ${p.page}</button>`).join('')}</details>${!cards.length&&!sections.length?'<p>Совпадений нет. Попробуй название или номер теоремы.</p>':''}</section>`;
+    const q=searchText(query);
+    if(!q)return '';
+    const documents=Object.keys(data.docs);
+    if(data.docs[r.mode])documents.splice(0,0,...documents.splice(documents.indexOf(r.mode),1));
+    const ticketNumber=/^(?:билет\s*№?\s*)?(\d{1,2})$/.exec(q);
+    const cards=ticketNumber?[]:data.cards.filter(c=>searchText([c.title,c.label,c.heading,c.text].join(' ')).includes(q));
+    const pages=ticketNumber?[]:documents.flatMap(doc=>data.docs[doc].pageIndex.flatMap((p,i)=>
+      searchText(p.text).includes(q)?[{doc,page:i+1,section:p.section}]:[]));
+    const correctedMatches=new Set(pages.filter(p=>p.doc==='corrected').map(p=>p.section));
+    const sections=documents.flatMap(doc=>data.docs[doc].sections.filter(s=>ticketNumber?
+      ticketMode(doc)&&s.id===Number(ticketNumber[1]):
+      searchText([s.title,s.text].join(' ')).includes(q)||(doc==='corrected'&&correctedMatches.has(s.id))
+    ).map(s=>({doc,s})));
+    const sectionHits=sections.slice(0,15).map(({doc,s})=>`<button class="theory-search-hit" data-action="section" data-mode="${doc}" data-item="${s.id}">${ticketMode(doc)?'Билет':doc==='program'?'Тема':'§'} ${s.id}. ${E(s.title)}<small>${DOCUMENT_LABELS[doc]}</small></button>`).join('');
+    const cardHits=cards.slice(0,25).map(c=>`<button class="theory-search-hit" data-action="claim" data-id="${c.id}" data-doc="${r.mode}"><strong>${E(c.title)}</strong><small>${E(c.label)}</small></button>`).join('');
+    const pageHits=pages.slice(0,30).map(p=>`<button class="theory-search-hit" data-action="page" data-doc="${p.doc}" data-page="${p.page}">${DOCUMENT_LABELS[p.doc]} · с. ${p.page}</button>`).join('');
+    return `<section class="theory-search-results"><h3>Результаты поиска</h3><p class="task-meta">${cards.length} утверждений · ${sections.length} разделов</p>${sectionHits}${cardHits}${pageHits?`<details><summary>Найденные страницы · ${pages.length}</summary>${pageHits}</details>`:''}${!cards.length&&!sections.length&&!pages.length?'<p>Совпадений нет. Попробуй название или номер теоремы.</p>':''}</section>`;
   }
   function sidebar(r) {
     const doc = r.mode==='quiz'?'program':r.mode;
     const meta = data.docs[doc];
-    return `<aside class="theory-sidebar"><div class="theory-search"><label for="theory-search">Поиск по всей теории</label><input id="theory-search" type="search" placeholder="Например: Лоран, Морера, 9.1" value="${E(query)}" autocomplete="off"></div>${searchResults(r)}<details class="theory-contents" ${window.innerWidth>900?'open':''}><summary>${doc==='tickets'?'32 предполагаемых билета':doc==='book'?'25 параграфов учебника':'20 пунктов программы'}</summary><div class="theory-section-list">${meta.sections.map(s=>`<button class="theory-section ${r.mode===doc&&r.item===s.id?'active':''}" data-action="section" data-mode="${doc}" data-item="${s.id}"><span class="theory-section-number">${s.id}</span><span>${E(s.title)}<small>с. ${s.start}–${s.end}${progress.topics[doc+'-'+s.id]?' · ✓ прочитано':''}${s.extra?' · дополнительно':''}</small></span></button>`).join('')}</div></details><div class="theory-progress-summary"><strong>${Object.values(progress.topics).filter(Boolean).length}</strong> разделов прочитано<br><strong>${Object.values(progress.cards).filter(v=>v==='known').length}</strong> формулировок знаю<button data-action="progress">Прогресс теории</button></div></aside>`;
+    return `<aside class="theory-sidebar"><div class="theory-search"><label for="theory-search">Поиск по всей теории</label><input id="theory-search" type="search" placeholder="Например: Лоран, Морера, 9.1" value="${E(query)}" autocomplete="off"></div>${searchResults(r)}<details class="theory-contents" ${window.innerWidth>900?'open':''}><summary>${ticketMode(doc)?'32 предполагаемых билета':doc==='book'?'25 параграфов учебника':'20 пунктов программы'}</summary><div class="theory-section-list">${meta.sections.map(s=>`<button class="theory-section ${r.mode===doc&&r.item===s.id?'active':''}" data-action="section" data-mode="${doc}" data-item="${s.id}"><span class="theory-section-number">${s.id}</span><span>${E(s.title)}<small>с. ${s.start}–${s.end}${progress.topics[doc+'-'+s.id]?' · ✓ прочитано':''}${s.extra?' · дополнительно':''}</small></span></button>`).join('')}</div></details><div class="theory-progress-summary"><strong>${Object.values(progress.topics).filter(Boolean).length}</strong> разделов прочитано<br><strong>${Object.values(progress.cards).filter(v=>v==='known').length}</strong> формулировок знаю<button data-action="progress">Прогресс теории</button></div></aside>`;
   }
   function pageMarkup(doc,page,clip=null) {
     const p=data.docs[doc].pageIndex[page-1],rect=clip||[0,0,p.width,p.height];
@@ -138,24 +168,28 @@
     return `<div class="theory-page-scroll" tabindex="0" role="region" aria-label="Текст страницы ${page}: горизонтальная прокрутка"><div class="theory-page" data-doc="${doc}" data-page="${page}" data-clip="${E(JSON.stringify(rect))}" style="aspect-ratio:${1/ratio}"><div class="theory-page-loading">Загрузка страницы ${page}…</div></div></div>`;
   }
   function readerMarkup(r) {
-    const s=getSection(r.mode,r.item),meta=data.docs[r.mode];
+    const meta=data.docs[r.mode],section=getSection(r.mode,r.item);
+    const front=r.mode==='corrected'&&r.page>0&&r.page<meta.sections[0].start;
+    const s=front?{id:0,title:'Введение и оглавление',start:1,end:meta.sections[0].start-1,claimIds:[],references:[],programIds:[]}:section;
     const standalonePage=r.page && (r.page<s.start||r.page>s.end);
     const pages=standalonePage?[r.page]:Array.from({length:s.end-s.start+1},(_,i)=>s.start+i);
     const key=r.mode+'-'+s.id;
-    const counterparts = r.mode==='program'?data.docs.tickets.sections.filter(t=>t.programIds.includes(s.id)):
-      r.mode==='tickets'?s.programIds.map(id=>getSection('program',id)):[];
+    const counterparts = r.mode==='program'?data.docs.corrected.sections.filter(t=>t.programIds.includes(s.id)):
+      ticketMode(r.mode)?s.programIds.map(id=>getSection('program',id)):[];
     const claims=s.claimIds.map(cardById).filter(Boolean);
     const references=s.references.filter(id=>!s.claimIds.includes(id)).map(cardById).filter(Boolean);
-    return `<article class="card theory-article"><div class="theory-article-head"><div class="chips"><span class="chip blue">${r.mode==='program'?'Программа Волкова':r.mode==='tickets'?'Предполагаемые билеты':'Хасанов · МФТИ · 2022'}</span><span class="chip">${r.mode==='book'?'§':r.mode==='program'?'Тема':'Билет'} ${s.id}</span><span class="chip">${pages.length} ${pages.length===1?'страница':'стр.'}</span></div><h2>${E(s.title)}</h2><p class="task-meta">${E(s.source||data.sourceNotes[r.mode])}</p>${r.mode==='tickets'?'<p class="theory-note">Нумерация взята из присланной карты: это предполагаемые билеты, не утверждённый комплект.</p>':''}${r.mode==='book'&&s.extra?'<p class="theory-note">Дополнительная глава. §§24–25 не входят в присланные конспекты по программе и билетам.</p>':''}<div class="theory-controls"><button data-action="read" data-key="${key}">${progress.topics[key]?'✓ Прочитано · снять отметку':'Отметить прочитанным'}</button>${s.claimIds.length?`<button data-action="practice-section" data-doc="${r.mode}" data-item="${s.id}">Повторить формулировки · ${s.claimIds.length}</button>`:''}<a class="button-link" href="${E(meta.file)}#page=${r.page||s.start}" target="_blank" rel="noopener">Открыть PDF</a></div>${counterparts.length?`<div class="theory-counterparts"><span>Этот материал также:</span>${counterparts.map(t=>`<button class="small" data-action="section" data-mode="${r.mode==='program'?'tickets':'program'}" data-item="${t.id}">${r.mode==='program'?'Билет':'Тема'} ${t.id}</button>`).join('')}</div>`:''}${claims.length?`<details class="theory-claim-index"><summary>Определения и утверждения · ${claims.length}</summary><div>${claims.map(c=>`<button data-action="claim" data-id="${c.id}" data-doc="${r.mode}"><span>${E(c.title)}</span><small>${E(c.label)}</small></button>`).join('')}</div></details>`:''}${references.length?`<details class="theory-claim-index"><summary>Упоминаемые результаты из других разделов · ${references.length}</summary><div>${references.map(c=>`<button data-action="claim" data-id="${c.id}" data-doc="${r.mode}">${E(c.title)} <small>${E(c.label)}</small></button>`).join('')}</div></details>`:''}</div><div class="theory-reader-toolbar"><span>Полный текст · формулировки, доказательства и поправки</span><label>Масштаб <select id="theory-zoom">${[['fit','По ширине'],['1','100%'],['1.5','150%'],['2','200%']].map(([value,label])=>`<option value="${value}" ${zoom===value?'selected':''}>${label}</option>`).join('')}</select></label></div><p class="reader-help">Подчёркнутые ссылки ведут к нужному утверждению. На телефоне увеличь масштаб и прокручивай страницу внутри рамки.</p><div class="theory-reader" aria-label="Полный текст раздела">${pages.map(page=>`<section class="theory-reader-page" id="theory-page-${page}"><p class="theory-page-caption">${r.mode==='book'?'Хасанов':'Конспект'} · страница PDF ${page}${r.mode==='book'&&meta.pageIndex[page-1].printedPage?' · печатная '+meta.pageIndex[page-1].printedPage:''}</p>${pageMarkup(r.mode,page)}</section>`).join('')}</div><div class="theory-section-navigation"><button data-action="section" data-mode="${r.mode}" data-item="${s.id-1}" ${s.id===1?'disabled':''}>← Предыдущий раздел</button><button data-action="section" data-mode="${r.mode}" data-item="${s.id+1}" ${s.id===meta.sections.length?'disabled':''}>Следующий раздел →</button></div></article>`;
+    return `<article class="card theory-article"><div class="theory-article-head"><div class="chips"><span class="chip blue">${DOCUMENT_LABELS[r.mode]}</span><span class="chip">${front?'Сборник':(r.mode==='book'?'§':r.mode==='program'?'Тема':'Билет')+' '+s.id}</span><span class="chip">${pages.length} ${pages.length===1?'страница':'стр.'}</span></div><h2>${E(s.title)}</h2><p class="task-meta">${E(s.source||data.sourceNotes[r.mode])}</p>${ticketMode(r.mode)&&!front?'<p class="theory-note">Нумерация взята из присланной карты: это предполагаемые билеты, не утверждённый комплект.</p>':''}${r.mode==='book'&&s.extra?'<p class="theory-note">Дополнительная глава. §§24–25 не входят в присланные конспекты по программе и билетам.</p>':''}<div class="theory-controls">${front?'':`<button data-action="read" data-key="${key}">${progress.topics[key]?'✓ Прочитано · снять отметку':'Отметить прочитанным'}</button>`}${s.claimIds.length?`<button data-action="practice-section" data-doc="${r.mode}" data-item="${s.id}">Повторить формулировки · ${s.claimIds.length}</button>`:''}<a class="button-link" href="${E(meta.file)}#page=${r.page||s.start}" target="_blank" rel="noopener">Открыть PDF</a>${r.mode==='corrected'&&!front?'<button data-action="page" data-doc="corrected" data-page="1">О сборнике</button>':''}</div>${counterparts.length?`<div class="theory-counterparts"><span>Этот материал также:</span>${counterparts.map(t=>`<button class="small" data-action="section" data-mode="${r.mode==='program'?'corrected':'program'}" data-item="${t.id}">${r.mode==='program'?'Билет':'Тема'} ${t.id}</button>`).join('')}</div>`:''}${claims.length?`<details class="theory-claim-index"><summary>Определения и утверждения · ${claims.length}</summary><div>${claims.map(c=>`<button data-action="claim" data-id="${c.id}" data-doc="${r.mode}"><span>${E(c.title)}</span><small>${E(c.label)}</small></button>`).join('')}</div></details>`:''}${references.length?`<details class="theory-claim-index"><summary>Упоминаемые результаты из других разделов · ${references.length}</summary><div>${references.map(c=>`<button data-action="claim" data-id="${c.id}" data-doc="${r.mode}">${E(c.title)} <small>${E(c.label)}</small></button>`).join('')}</div></details>`:''}</div><div class="theory-reader-toolbar"><span>Полный текст · формулировки, доказательства и поправки</span><label>Масштаб <select id="theory-zoom">${[['fit','По ширине'],['1','100%'],['1.5','150%'],['2','200%']].map(([value,label])=>`<option value="${value}" ${zoom===value?'selected':''}>${label}</option>`).join('')}</select></label></div><p class="reader-help">Подчёркнутые ссылки ведут к нужному утверждению. На телефоне увеличь масштаб и прокручивай страницу внутри рамки.</p><div class="theory-reader" aria-label="Полный текст раздела">${pages.map(page=>`<section class="theory-reader-page" id="theory-page-${page}"><p class="theory-page-caption">${r.mode==='book'?'Хасанов':'Конспект'} · страница PDF ${page}${r.mode==='book'&&meta.pageIndex[page-1].printedPage?' · печатная '+meta.pageIndex[page-1].printedPage:''}</p>${pageMarkup(r.mode,page)}</section>`).join('')}</div><div class="theory-section-navigation"><button data-action="section" data-mode="${r.mode}" data-item="${s.id-1}" ${s.id<=1?'disabled':''}>← Предыдущий раздел</button><button data-action="section" data-mode="${r.mode}" data-item="${s.id+1}" ${s.id===meta.sections.length?'disabled':''}>${front?'К билету 1 →':'Следующий раздел →'}</button></div></article>`;
   }
   const CARD_STATUS = {new:'Ещё не учил',known:'Знаю',repeat:'Повторить'};
   const CARD_KIND = {definition:'Определение',theorem:'Теорема',lemma:'Лемма',corollary:'Следствие',proposition:'Утверждение'};
-  function quizScope() { return quizTopic==='all'?'':quizScopeDoc+'-'+quizTopic; }
+  const quizScopeMatch = scope => /^(program|corrected|tickets|book)-(all|\d+)$/.exec(scope);
+  function quizScope() { return quizTopic==='all'&&quizScopeDoc!=='corrected'?'':quizScopeDoc+'-'+quizTopic; }
   function quizPool(selectedOnly=true) {
-    const match=/^(program|tickets|book)-(\d+)$/.exec(route().scope||quizScope());
-    const scopeIds=match?getSection(match[1],Number(match[2]))?.claimIds:null;
+    const match=quizScopeMatch(route().scope||quizScope());
+    const source=match?.[1]||quizScopeDoc;
+    const scopeIds=match&&match[2]!=='all'?getSection(source,Number(match[2]))?.claimIds:null;
     const search=quizSearch.trim().toLocaleLowerCase('ru');
-    const pool=data.cards.filter(c=>(!scopeIds||scopeIds.includes(c.id)) &&
+    const pool=data.cards.filter(c=>(!scopeIds||scopeIds.includes(c.id)) && (source!=='corrected'||c.correctedSegments?.length) &&
       (quizType==='all'||(quizType==='definition'?c.kind==='definition':c.kind!=='definition')) &&
       (quizStatus==='all'||(progress.cards[c.id]||'new')===quizStatus) &&
       (!search||[c.title,c.label].join(' ').toLocaleLowerCase('ru').includes(search)) &&
@@ -183,12 +217,15 @@
     return `<details id="quiz-card-list" class="quiz-card-list" ${quizListOpen?'open':''}><summary>Выбрать карточки · найдено ${pool.length} · выбрано ${quizSelected.size}</summary><p class="task-meta">Открой любой вопрос по названию или отметь несколько для своей тренировки. Выбор сохраняется в этом браузере.</p><div class="theory-controls"><button data-action="select-found">Выбрать найденные</button><button data-action="clear-selection">Очистить выбор</button><label class="quiz-selection-toggle"><input id="quiz-only-selected" type="checkbox" ${quizOnlySelected?'checked':''}>Только выбранные</label></div><div class="quiz-card-rows">${pool.map(c=>`<div class="quiz-card-row ${c.id===quizId?'current':''}"><label><input type="checkbox" data-card-select="${E(c.id)}" aria-label="Выбрать: ${E(c.title)}" ${quizSelected.has(c.id)?'checked':''}></label><button data-action="open-card" data-id="${E(c.id)}" aria-current="${c.id===quizId?'true':'false'}"><strong>${E(c.title)}</strong><small>${E(CARD_KIND[c.kind])} · ${CARD_STATUS[progress.cards[c.id]||'new']}</small></button></div>`).join('')||'<p>Нет карточек по этим фильтрам.</p>'}</div></details>`;
   }
   function quizMarkup(r) {
-    const scope=/^(program|tickets|book)-(\d+)$/.exec(r.scope);
+    const scope=quizScopeMatch(r.scope);
     if(scope){quizScopeDoc=scope[1];quizTopic=scope[2];}
     const pool=quizPool();const requested=r.card&&pool.find(c=>c.id===r.card);
     if(requested&&requested.id!==quizId){quizId=requested.id;quizReveal=false;}
     if(!pool.some(c=>c.id===quizId)&&!(quizReveal&&r.card===quizId&&cardById(quizId)))selectQuizCard();
     const c=cardById(quizId);
+    const corrected=quizScopeDoc==='corrected'&&c?.correctedSegments;
+    const answerDoc=corrected?'corrected':c?.answerDoc;
+    const answerSegments=corrected||c?.segments;
     const counts=Object.fromEntries(['new','repeat','known'].map(status=>[status,data.cards.filter(c=>(progress.cards[c.id]||'new')===status).length]));
     return `<article class="card theory-quiz">
       <div class="theory-article-head"><span class="chip blue">Самопроверка</span><h2>Вспомни формулировку</h2>
@@ -196,7 +233,7 @@
         <div class="quiz-statistics" aria-label="Отметки формулировок">${[['all','Всего',data.cards.length],['new','Ещё не учил',counts.new],['repeat','Повторить',counts.repeat],['known','Знаю',counts.known]].map(([status,label,n])=>`<button data-action="card-collection" data-status="${status}"><strong>${n}</strong><span>${label}</span></button>`).join('')}</div>
         <div class="theory-quiz-filters">
           <label>Карточки<select id="quiz-type">${[['all','Определения и утверждения'],['definition','Только определения'],['theorem','Теоремы, леммы и следствия']].map(([v,l])=>`<option value="${v}" ${quizType===v?'selected':''}>${l}</option>`).join('')}</select></label>
-          <label>Разбиение<select id="quiz-source">${[['program','По программе'],['tickets','По билетам'],['book','По параграфам учебника']].map(([v,l])=>`<option value="${v}" ${quizScopeDoc===v?'selected':''}>${l}</option>`).join('')}</select></label>
+          <label>Разбиение<select id="quiz-source">${[['program','По программе'],['corrected','По исправленным билетам'],['tickets','По прежним билетам'],['book','По параграфам учебника']].map(([v,l])=>`<option value="${v}" ${quizScopeDoc===v?'selected':''}>${l}</option>`).join('')}</select></label>
           <label>Раздел<select id="quiz-topic"><option value="all">Вся теория</option>${data.docs[quizScopeDoc].sections.map(sec=>`<option value="${sec.id}" ${quizTopic===String(sec.id)?'selected':''}>${sec.id}. ${E(sec.title)}</option>`).join('')}</select></label>
           <label>Моя отметка<select id="quiz-status">${[['all','Все'],['new','Ещё не учил'],['repeat','Повторить'],['known','Знаю']].map(([v,l])=>`<option value="${v}" ${quizStatus===v?'selected':''}>${l}</option>`).join('')}</select></label>
           <label>Порядок карточек<select id="quiz-sort">${[['program','По порядку разделов'],['name','По названию · А–Я'],['status','По отметке'],['random','В случайном порядке']].map(([v,l])=>`<option value="${v}" ${quizSort===v?'selected':''}>${l}</option>`).join('')}</select></label>
@@ -214,8 +251,8 @@
       ${quizReveal?`<section class="theory-quiz-answer" aria-label="Точная формулировка"><p class="task-meta">${E(c.label)} · точная формулировка из полного конспекта.</p>
         <div class="theory-reader-toolbar"><label>Масштаб ответа <select id="theory-zoom">${[['fit','По ширине'],['1','100%'],['1.5','150%'],['2','200%']].map(([value,label])=>`<option value="${value}" ${zoom===value?'selected':''}>${label}</option>`).join('')}</select></label></div>
         <p class="reader-help">Для мелкого текста выбери 100% или больше. Увеличенную формулировку можно прокручивать внутри рамки.</p>
-        ${c.segments.map(seg=>pageMarkup(c.answerDoc,seg.page,seg.rect)).join('')}
-        <div class="theory-controls"><button data-action="grade" data-grade="known" data-id="${c.id}">✓ Знаю</button><button data-action="grade" data-grade="repeat" data-id="${c.id}">↻ Повторить</button><button data-action="grade" data-grade="new" data-id="${c.id}">Снять отметку</button><button data-action="claim" data-id="${c.id}" data-doc="${c.answerDoc}">Открыть в теории</button></div>
+        ${answerSegments.map(seg=>pageMarkup(answerDoc,seg.page,seg.rect)).join('')}
+        <div class="theory-controls"><button data-action="grade" data-grade="known" data-id="${c.id}">✓ Знаю</button><button data-action="grade" data-grade="repeat" data-id="${c.id}">↻ Повторить</button><button data-action="grade" data-grade="new" data-id="${c.id}">Снять отметку</button><button data-action="claim" data-id="${c.id}" data-doc="${answerDoc}">Открыть в теории</button></div>
         <p class="task-meta" role="status">Моя отметка: ${CARD_STATUS[progress.cards[c.id]||'new'].toLocaleLowerCase('ru')}.</p>
       </section>`:''}`:'<div class="theory-quiz-question"><p>По этим фильтрам карточек нет. Выбери вопросы в списке или измени фильтры.</p><button data-action="quiz-reset">Все карточки</button></div>'}
     </article>`;
@@ -254,7 +291,7 @@
         const left=Math.max(r[0],clip[0]),top=Math.max(r[1],clip[1]);
         Object.assign(a.style,{left:(left-clip[0])*scale+'px',top:(top-clip[1])*scale+'px',width:(Math.min(r[2],clip[2])-left)*scale+'px',height:(Math.min(r[3],clip[3])-top)*scale+'px'});
         if(link.claim){const card=cardById(link.claim),loc=card&&locationFor(card,doc);if(!loc)continue;a.href=hashFor({mode:loc.doc,item:loc.section,page:loc.page,claim:card.id});a.dataset.action='claim';a.dataset.id=card.id;a.dataset.doc=doc;}
-        else if(link.doc){const s=data.docs[link.doc].sections.find(s=>s.start<=link.page&&s.end>=link.page);a.href=hashFor({mode:link.doc,item:s?.id||1,page:link.page});a.dataset.action='page';a.dataset.doc=link.doc;a.dataset.page=link.page;}
+        else if(link.doc){a.href=hashFor(pageRoute(link.doc,link.page,link.y));a.dataset.action='page';a.dataset.doc=link.doc;a.dataset.page=link.page;if(link.y)a.dataset.y=link.y;}
         else if(link.url){a.href=link.url;a.target='_blank';a.rel='noopener';}
         layer.append(a);
       }
@@ -279,13 +316,13 @@
     for(const node of nodes)observer.observe(node);
   }
   function restoreReading(r) {
-    if(history.state?.tfkpScroll){window.scrollTo({top:history.state.tfkpScroll});return;}
+    if(Number.isFinite(history.state?.tfkpScroll)){window.scrollTo({top:history.state.tfkpScroll});return;}
     if(!r.page&&!r.claim)return;
     const page=r.page||locationFor(cardById(r.claim),r.mode)?.page;
     const node=document.getElementById('theory-page-'+page);if(!node)return;
     const card=cardById(r.claim),loc=card&&locationFor(card,r.mode),p=data.docs[r.mode].pageIndex[page-1];
     const frame=node.querySelector('.theory-page');const scale=frame.offsetWidth/p.width;
-    const top=node.getBoundingClientRect().top+window.scrollY+(loc?.y||0)*scale-120;
+    const top=node.getBoundingClientRect().top+window.scrollY+Math.min(p.height,r.y||loc?.y||0)*scale-120;
     window.scrollTo({top:Math.max(0,top)});
   }
   async function render() {
@@ -296,7 +333,7 @@
       await loadData();if(token!==version||!isActive())return;
       const r=route();const draft=document.getElementById('theory-import')?.value||'';
       app.innerHTML=`<div class="app-shell theory-shell">${header()}${modeTabs(r)}<div class="theory-layout">${sidebar(r)}<main class="theory-main">${progressError?`<p class="quality-note" role="alert">${E(progressError)}</p>`:''}${r.mode==='quiz'?quizMarkup(r):readerMarkup(r)}${progressMarkup()}</main></div></div>`;
-      app.dataset.build=window.TFKP_BUILD||'2026-10-10-v39';
+      app.dataset.build=window.TFKP_BUILD||'';
       lastRoutes[r.mode]=r; savePreferences(); window.TFKPSync?.mount();
       app.addEventListener('click',onClick,{signal:eventController().signal});
       document.getElementById('theory-import').value=draft;
@@ -323,10 +360,14 @@
     e.preventDefault();const a=button.dataset.action,r=route();
     if(a==='back'){if(history.state?.tfkpReturn)history.back();return;}
     if(a==='copy'){navigator.clipboard?.writeText(location.href);button.textContent='Ссылка скопирована';return;}
-    if(a==='mode'){navigate(lastRoutes[button.dataset.mode]||{mode:button.dataset.mode,item:1});return;}
+    if(a==='mode'){
+      const mode=button.dataset.mode;
+      if(mode!==r.mode)navigate(ticketMode(mode)&&ticketMode(r.mode)?{mode,item:r.item}:lastRoutes[mode]||{mode,item:1});
+      return;
+    }
     if(a==='section'){navigate({mode:button.dataset.mode,item:Number(button.dataset.item)});return;}
     if(a==='claim'){openClaim(button.dataset.id,button.dataset.doc);return;}
-    if(a==='page'){openPage(button.dataset.doc,Number(button.dataset.page));return;}
+    if(a==='page'){openPage(button.dataset.doc,Number(button.dataset.page),Number(button.dataset.y)||0);return;}
     if(a==='read'){const key=button.dataset.key;saveProgress({...progress,topics:{...progress.topics,[key]:!progress.topics[key]}});history.replaceState({...history.state,tfkpScroll:window.scrollY},'',location.href);render();return;}
     if(a==='practice-section'){const s=getSection(button.dataset.doc,button.dataset.item);quizScopeDoc=button.dataset.doc;quizTopic=String(s.id);quizType=quizStatus='all';quizSearch='';quizOnlySelected=false;quizQueue=[];quizId='';quizReveal=false;navigate({mode:'quiz',scope:quizScope()});return;}
     if(a==='open-card'){quizId=button.dataset.id;quizReveal=false;quizQueue=[];history.replaceState({...history.state,tfkpScroll:window.scrollY},'',hashFor({mode:'quiz',card:quizId,scope:quizScope()}));render().then(()=>document.querySelector('.theory-quiz-question')?.scrollIntoView({block:'start',behavior:'smooth'}));return;}
@@ -336,7 +377,7 @@
     if(a==='reveal'){quizReveal=!quizReveal;history.replaceState({...history.state,tfkpScroll:window.scrollY},'',hashFor({mode:'quiz',card:quizId,scope:quizScope()}));render();return;}
     if(a==='next'){selectQuizCard(quizId);history.replaceState({...history.state,tfkpScroll:0},'',hashFor({mode:'quiz',card:quizId,scope:route().scope}));render();return;}
     if(a==='grade'){saveProgress({...progress,cards:{...progress.cards,[button.dataset.id]:button.dataset.grade}});history.replaceState({...history.state,tfkpScroll:window.scrollY},'',hashFor({mode:'quiz',card:quizId,scope:quizScope()}));render();return;}
-    if(a==='quiz-reset'){quizType=quizTopic=quizStatus='all';quizSearch='';quizOnlySelected=false;quizId='';quizReveal=false;quizQueue=[];navigate({mode:'quiz'});return;}
+    if(a==='quiz-reset'){quizScopeDoc='program';quizType=quizTopic=quizStatus='all';quizSearch='';quizOnlySelected=false;quizId='';quizReveal=false;quizQueue=[];navigate({mode:'quiz'});return;}
     if(a==='progress'){document.getElementById('theory-progress')?.scrollIntoView({behavior:'smooth'});return;}
     if(a==='export'){const text=JSON.stringify(progress,null,2);document.getElementById('theory-import').value=text;const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='tfkp-theory-progress.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;}
     if(a==='import'){const message=document.getElementById('theory-import-result');try{const v=JSON.parse(document.getElementById('theory-import').value);if(!validProgress(v))throw Error('format');if(!saveProgress(v)){message.textContent=progressError;return;}history.replaceState({...history.state,tfkpScroll:window.scrollY},'',location.href);render().then(()=>{document.getElementById('theory-import-result').textContent='Прогресс теории импортирован.';});}catch{message.textContent='Неверный JSON. Текущие отметки сохранены.';}return;}
@@ -344,8 +385,8 @@
   }
   function isActive(){return new URLSearchParams(location.hash.slice(1)).get('section')==='theory';}
   function deactivate(taskId){if(taskId)lastTask='#task='+encodeURIComponent(taskId);if(!active)return;active=false;++version;cancelRendering();controller?.abort();}
-  window.TFKPTheory={isActive,render,deactivate,openClaim,openPage,validProgress,lastHash:()=>hashFor(lastRoutes[route().mode]||lastRoutes.program||{mode:'program',item:1})};
-  window.addEventListener('popstate',()=>{restoreUi(history.state?.tfkpUI);query=history.state?.tfkpQuery||query;if(isActive())render();});
+  window.TFKPTheory={isActive,render,deactivate,openClaim,openPage,validProgress,lastHash:()=>hashFor(lastRoutes.corrected||{mode:'corrected',item:1})};
+  window.addEventListener('popstate',()=>{restoreUi(history.state?.tfkpUI);query=history.state?.tfkpQuery??'';if(isActive())render();});
   window.addEventListener('tfkp:progress-changed',()=>{progress=readProgress();if(isActive())render();});
   window.addEventListener('storage',e=>{if(e.key===KEY){progress=readProgress();if(isActive())render();}});
 })();
