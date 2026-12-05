@@ -5,6 +5,8 @@
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const MODES = {corrected:'Билеты · исправленные', tickets:'Билеты · прежняя версия', program:'По программе · 20 тем', quiz:'Самопроверка', book:'Учебник Хасанова'};
   const DOCUMENT_LABELS = {corrected:'Исправленные билеты', tickets:'Прежние билеты', program:'Программа Волкова', book:'Учебник Хасанова'};
+  const INTRO_TITLE = 'База и легенда';
+  const startRoute = mode => ({mode,item:1,page:mode==='corrected'?1:0});
   const ticketMode = mode => mode==='corrected'||mode==='tickets';
   const searchText = text => String(text??'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\s+/g,' ').trim();
   let data, dataPromise, pdfLibPromise, observer, version = 0, active = false, lastTask = '';
@@ -63,8 +65,9 @@
   function route() {
     const p = new URLSearchParams(location.hash.slice(1));
     const mode = Object.hasOwn(MODES,p.get('mode')) ? p.get('mode') : 'corrected';
+    const defaultPage = p.has('item')?0:startRoute(mode).page;
     const y = Number(p.get('y'));
-    return {mode, item:Math.max(1,Number(p.get('item'))||1), page:Math.min(data?.docs[mode]?.pages||9999,Math.max(0,Math.floor(Number(p.get('page'))||0))), y:Number.isFinite(y)&&y>0?y:0, claim:p.get('claim')||'',card:p.get('card')||'',scope:p.get('scope')||''};
+    return {mode, item:Math.max(1,Number(p.get('item'))||1), page:Math.min(data?.docs[mode]?.pages||9999,Math.max(0,Math.floor(Number(p.get('page') ?? defaultPage)||0))), y:Number.isFinite(y)&&y>0?y:0, claim:p.get('claim')||'',card:p.get('card')||'',scope:p.get('scope')||''};
   }
   function hashFor(r) {
     const p=new URLSearchParams({section:'theory',mode:r.mode,item:String(r.item||1)});
@@ -103,7 +106,7 @@
     navigate(pageRoute(doc,page,y));
   }
   function header() {
-    return `<header class="topbar"><div class="brand"><h1>ТФКП — подготовка</h1><p>ФЭФМ МФТИ · теория и задачи</p></div><nav class="section-switch" aria-label="Раздел подготовки"><a href="${E(lastTask||'#task=2024-2025-osen-v1-n1')}">Задачи</a><a class="active" aria-current="page" href="${E(location.hash||hashFor({mode:'corrected'}))}">Теория</a></nav><div class="nav"><button data-action="back" ${history.state?.tfkpReturn?'':'disabled'}>← К месту чтения</button><button data-action="copy">Ссылка</button><button data-sync-action="open" class="account-open">${E(window.TFKPSync?.buttonLabel()||'Вход и синхронизация')}</button></div></header>`;
+    return `<header class="topbar"><div class="brand"><h1>ТФКП — подготовка</h1><p>ФЭФМ МФТИ · теория и задачи</p></div><nav class="section-switch" aria-label="Раздел подготовки"><a href="${E(lastTask||'#task=2024-2025-osen-v1-n1')}">Задачи</a><a class="active" aria-current="page" href="${E(location.hash||hashFor(startRoute('corrected')))}">Теория</a></nav><div class="nav"><button data-action="back" ${history.state?.tfkpReturn?'':'disabled'}>← К месту чтения</button><button data-action="copy">Ссылка</button><button data-sync-action="open" class="account-open">${E(window.TFKPSync?.buttonLabel()||'Вход и синхронизация')}</button></div></header>`;
   }
   async function loadData() {
     if(data)return data;
@@ -147,6 +150,7 @@
     const cards=ticketNumber?[]:data.cards.filter(c=>searchText([c.title,c.label,c.heading,c.text].join(' ')).includes(q));
     const pages=ticketNumber?[]:documents.flatMap(doc=>data.docs[doc].pageIndex.flatMap((p,i)=>
       searchText(p.text).includes(q)?[{doc,page:i+1,section:p.section}]:[]));
+    const introHit=searchText(INTRO_TITLE).includes(q)||pages.some(p=>p.doc==='corrected'&&p.page===1);
     const correctedMatches=new Set(pages.filter(p=>p.doc==='corrected').map(p=>p.section));
     const sections=documents.flatMap(doc=>data.docs[doc].sections.filter(s=>ticketNumber?
       ticketMode(doc)&&s.id===Number(ticketNumber[1]):
@@ -155,12 +159,14 @@
     const sectionHits=sections.slice(0,15).map(({doc,s})=>`<button class="theory-search-hit" data-action="section" data-mode="${doc}" data-item="${s.id}">${ticketMode(doc)?'Билет':doc==='program'?'Тема':'§'} ${s.id}. ${E(s.title)}<small>${DOCUMENT_LABELS[doc]}</small></button>`).join('');
     const cardHits=cards.slice(0,25).map(c=>`<button class="theory-search-hit" data-action="claim" data-id="${c.id}" data-doc="${r.mode}"><strong>${E(c.title)}</strong><small>${E(c.label)}</small></button>`).join('');
     const pageHits=pages.slice(0,30).map(p=>`<button class="theory-search-hit" data-action="page" data-doc="${p.doc}" data-page="${p.page}">${DOCUMENT_LABELS[p.doc]} · с. ${p.page}</button>`).join('');
-    return `<section class="theory-search-results"><h3>Результаты поиска</h3><p class="task-meta">${cards.length} утверждений · ${sections.length} разделов</p>${sectionHits}${cardHits}${pageHits?`<details><summary>Найденные страницы · ${pages.length}</summary>${pageHits}</details>`:''}${!cards.length&&!sections.length&&!pages.length?'<p>Совпадений нет. Попробуй название или номер теоремы.</p>':''}</section>`;
+    return `<section class="theory-search-results"><h3>Результаты поиска</h3><p class="task-meta">${cards.length} утверждений · ${sections.length+Number(introHit)} разделов</p>${introHit?`<button class="theory-search-hit" data-action="page" data-doc="corrected" data-page="1">${INTRO_TITLE}<small>${DOCUMENT_LABELS.corrected}</small></button>`:''}${sectionHits}${cardHits}${pageHits?`<details><summary>Найденные страницы · ${pages.length}</summary>${pageHits}</details>`:''}${!introHit&&!cards.length&&!sections.length&&!pages.length?'<p>Совпадений нет. Попробуй название или номер теоремы.</p>':''}</section>`;
   }
   function sidebar(r) {
     const doc = r.mode==='quiz'?'program':r.mode;
     const meta = data.docs[doc];
-    return `<aside class="theory-sidebar"><div class="theory-search"><label for="theory-search">Поиск по всей теории</label><input id="theory-search" type="search" placeholder="Например: Лоран, Морера, 9.1" value="${E(query)}" autocomplete="off"></div>${searchResults(r)}<details class="theory-contents" ${window.innerWidth>900?'open':''}><summary>${ticketMode(doc)?'32 предполагаемых билета':doc==='book'?'25 параграфов учебника':'20 пунктов программы'}</summary><div class="theory-section-list">${meta.sections.map(s=>`<button class="theory-section ${r.mode===doc&&r.item===s.id?'active':''}" data-action="section" data-mode="${doc}" data-item="${s.id}"><span class="theory-section-number">${s.id}</span><span>${E(s.title)}<small>с. ${s.start}–${s.end}${progress.topics[doc+'-'+s.id]?' · ✓ прочитано':''}${s.extra?' · дополнительно':''}</small></span></button>`).join('')}</div></details><div class="theory-progress-summary"><strong>${Object.values(progress.topics).filter(Boolean).length}</strong> разделов прочитано<br><strong>${Object.values(progress.cards).filter(v=>v==='known').length}</strong> формулировок знаю<button data-action="progress">Прогресс теории</button></div></aside>`;
+    const front = doc==='corrected'&&r.page>0&&r.page<meta.sections[0].start;
+    const intro = doc==='corrected'?`<button class="theory-section ${r.page===1?'active':''}" data-action="page" data-doc="corrected" data-page="1"><span>${INTRO_TITLE}<small>с. 1</small></span></button>`:'';
+    return `<aside class="theory-sidebar"><div class="theory-search"><label for="theory-search">Поиск по всей теории</label><input id="theory-search" type="search" placeholder="Например: Лоран, Морера, 9.1" value="${E(query)}" autocomplete="off"></div>${searchResults(r)}<details class="theory-contents" ${window.innerWidth>900?'open':''}><summary>${doc==='corrected'?'База и 32 билета':doc==='tickets'?'32 предполагаемых билета':doc==='book'?'25 параграфов учебника':'20 пунктов программы'}</summary><div class="theory-section-list">${intro}${meta.sections.map(s=>`<button class="theory-section ${r.mode===doc&&!front&&r.item===s.id?'active':''}" data-action="section" data-mode="${doc}" data-item="${s.id}"><span class="theory-section-number">${s.id}</span><span>${E(s.title)}<small>с. ${s.start}–${s.end}${progress.topics[doc+'-'+s.id]?' · ✓ прочитано':''}${s.extra?' · дополнительно':''}</small></span></button>`).join('')}</div></details><div class="theory-progress-summary"><strong>${Object.values(progress.topics).filter(Boolean).length}</strong> разделов прочитано<br><strong>${Object.values(progress.cards).filter(v=>v==='known').length}</strong> формулировок знаю<button data-action="progress">Прогресс теории</button></div></aside>`;
   }
   function pageMarkup(doc,page,clip=null) {
     const p=data.docs[doc].pageIndex[page-1],rect=clip||[0,0,p.width,p.height];
@@ -170,7 +176,7 @@
   function readerMarkup(r) {
     const meta=data.docs[r.mode],section=getSection(r.mode,r.item);
     const front=r.mode==='corrected'&&r.page>0&&r.page<meta.sections[0].start;
-    const s=front?{id:0,title:'Введение и оглавление',start:1,end:meta.sections[0].start-1,claimIds:[],references:[],programIds:[]}:section;
+    const s=front?{id:0,title:r.page===1?INTRO_TITLE:'Оглавление сборника',start:r.page,end:r.page,claimIds:[],references:[],programIds:[]}:section;
     const standalonePage=r.page && (r.page<s.start||r.page>s.end);
     const pages=standalonePage?[r.page]:Array.from({length:s.end-s.start+1},(_,i)=>s.start+i);
     const key=r.mode+'-'+s.id;
@@ -178,7 +184,13 @@
       ticketMode(r.mode)?s.programIds.map(id=>getSection('program',id)):[];
     const claims=s.claimIds.map(cardById).filter(Boolean);
     const references=s.references.filter(id=>!s.claimIds.includes(id)).map(cardById).filter(Boolean);
-    return `<article class="card theory-article"><div class="theory-article-head"><div class="chips"><span class="chip blue">${DOCUMENT_LABELS[r.mode]}</span><span class="chip">${front?'Сборник':(r.mode==='book'?'§':r.mode==='program'?'Тема':'Билет')+' '+s.id}</span><span class="chip">${pages.length} ${pages.length===1?'страница':'стр.'}</span></div><h2>${E(s.title)}</h2><p class="task-meta">${E(s.source||data.sourceNotes[r.mode])}</p>${ticketMode(r.mode)&&!front?'<p class="theory-note">Нумерация взята из присланной карты: это предполагаемые билеты, не утверждённый комплект.</p>':''}${r.mode==='book'&&s.extra?'<p class="theory-note">Дополнительная глава. §§24–25 не входят в присланные конспекты по программе и билетам.</p>':''}<div class="theory-controls">${front?'':`<button data-action="read" data-key="${key}">${progress.topics[key]?'✓ Прочитано · снять отметку':'Отметить прочитанным'}</button>`}${s.claimIds.length?`<button data-action="practice-section" data-doc="${r.mode}" data-item="${s.id}">Повторить формулировки · ${s.claimIds.length}</button>`:''}<a class="button-link" href="${E(meta.file)}#page=${r.page||s.start}" target="_blank" rel="noopener">Открыть PDF</a>${r.mode==='corrected'&&!front?'<button data-action="page" data-doc="corrected" data-page="1">О сборнике</button>':''}</div>${counterparts.length?`<div class="theory-counterparts"><span>Этот материал также:</span>${counterparts.map(t=>`<button class="small" data-action="section" data-mode="${r.mode==='program'?'corrected':'program'}" data-item="${t.id}">${r.mode==='program'?'Билет':'Тема'} ${t.id}</button>`).join('')}</div>`:''}${claims.length?`<details class="theory-claim-index"><summary>Определения и утверждения · ${claims.length}</summary><div>${claims.map(c=>`<button data-action="claim" data-id="${c.id}" data-doc="${r.mode}"><span>${E(c.title)}</span><small>${E(c.label)}</small></button>`).join('')}</div></details>`:''}${references.length?`<details class="theory-claim-index"><summary>Упоминаемые результаты из других разделов · ${references.length}</summary><div>${references.map(c=>`<button data-action="claim" data-id="${c.id}" data-doc="${r.mode}">${E(c.title)} <small>${E(c.label)}</small></button>`).join('')}</div></details>`:''}</div><div class="theory-reader-toolbar"><span>Полный текст · формулировки, доказательства и поправки</span><label>Масштаб <select id="theory-zoom">${[['fit','По ширине'],['1','100%'],['1.5','150%'],['2','200%']].map(([value,label])=>`<option value="${value}" ${zoom===value?'selected':''}>${label}</option>`).join('')}</select></label></div><p class="reader-help">Подчёркнутые ссылки ведут к нужному утверждению. На телефоне увеличь масштаб и прокручивай страницу внутри рамки.</p><div class="theory-reader" aria-label="Полный текст раздела">${pages.map(page=>`<section class="theory-reader-page" id="theory-page-${page}"><p class="theory-page-caption">${r.mode==='book'?'Хасанов':'Конспект'} · страница PDF ${page}${r.mode==='book'&&meta.pageIndex[page-1].printedPage?' · печатная '+meta.pageIndex[page-1].printedPage:''}</p>${pageMarkup(r.mode,page)}</section>`).join('')}</div><div class="theory-section-navigation"><button data-action="section" data-mode="${r.mode}" data-item="${s.id-1}" ${s.id<=1?'disabled':''}>← Предыдущий раздел</button><button data-action="section" data-mode="${r.mode}" data-item="${s.id+1}" ${s.id===meta.sections.length?'disabled':''}>${front?'К билету 1 →':'Следующий раздел →'}</button></div></article>`;
+    const introControl=r.mode==='corrected'?(r.page===1
+      ?'<button data-action="page" data-doc="corrected" data-page="2">Оглавление PDF</button>'
+      :`<button data-action="page" data-doc="corrected" data-page="1">${INTRO_TITLE}</button>`):'';
+    const previous=r.mode==='corrected'&&s.id===1
+      ?`<button data-action="page" data-doc="corrected" data-page="1">← ${INTRO_TITLE}</button>`
+      :`<button data-action="section" data-mode="${r.mode}" data-item="${s.id-1}" ${s.id<=1?'disabled':''}>← Предыдущий раздел</button>`;
+    return `<article class="card theory-article"><div class="theory-article-head"><div class="chips"><span class="chip blue">${DOCUMENT_LABELS[r.mode]}</span><span class="chip">${front?'Сборник':(r.mode==='book'?'§':r.mode==='program'?'Тема':'Билет')+' '+s.id}</span><span class="chip">${pages.length} ${pages.length===1?'страница':'стр.'}</span></div><h2>${E(s.title)}</h2><p class="task-meta">${E(s.source||data.sourceNotes[r.mode])}</p>${ticketMode(r.mode)&&!front?'<p class="theory-note">Нумерация взята из присланной карты: это предполагаемые билеты, не утверждённый комплект.</p>':''}${r.mode==='book'&&s.extra?'<p class="theory-note">Дополнительная глава. §§24–25 не входят в присланные конспекты по программе и билетам.</p>':''}<div class="theory-controls">${front?'':`<button data-action="read" data-key="${key}">${progress.topics[key]?'✓ Прочитано · снять отметку':'Отметить прочитанным'}</button>`}${s.claimIds.length?`<button data-action="practice-section" data-doc="${r.mode}" data-item="${s.id}">Повторить формулировки · ${s.claimIds.length}</button>`:''}<a class="button-link" href="${E(meta.file)}#page=${r.page||s.start}" target="_blank" rel="noopener">Открыть PDF</a>${introControl}</div>${counterparts.length?`<div class="theory-counterparts"><span>Этот материал также:</span>${counterparts.map(t=>`<button class="small" data-action="section" data-mode="${r.mode==='program'?'corrected':'program'}" data-item="${t.id}">${r.mode==='program'?'Билет':'Тема'} ${t.id}</button>`).join('')}</div>`:''}${claims.length?`<details class="theory-claim-index"><summary>Определения и утверждения · ${claims.length}</summary><div>${claims.map(c=>`<button data-action="claim" data-id="${c.id}" data-doc="${r.mode}"><span>${E(c.title)}</span><small>${E(c.label)}</small></button>`).join('')}</div></details>`:''}${references.length?`<details class="theory-claim-index"><summary>Упоминаемые результаты из других разделов · ${references.length}</summary><div>${references.map(c=>`<button data-action="claim" data-id="${c.id}" data-doc="${r.mode}">${E(c.title)} <small>${E(c.label)}</small></button>`).join('')}</div></details>`:''}</div><div class="theory-reader-toolbar"><span>Полный текст · формулировки, доказательства и поправки</span><label>Масштаб <select id="theory-zoom">${[['fit','По ширине'],['1','100%'],['1.5','150%'],['2','200%']].map(([value,label])=>`<option value="${value}" ${zoom===value?'selected':''}>${label}</option>`).join('')}</select></label></div><p class="reader-help">Подчёркнутые ссылки ведут к нужному утверждению. На телефоне увеличь масштаб и прокручивай страницу внутри рамки.</p><div class="theory-reader" aria-label="Полный текст раздела">${pages.map(page=>`<section class="theory-reader-page" id="theory-page-${page}"><p class="theory-page-caption">${r.mode==='book'?'Хасанов':'Конспект'} · страница PDF ${page}${r.mode==='book'&&meta.pageIndex[page-1].printedPage?' · печатная '+meta.pageIndex[page-1].printedPage:''}</p>${pageMarkup(r.mode,page)}</section>`).join('')}</div><div class="theory-section-navigation">${previous}<button data-action="section" data-mode="${r.mode}" data-item="${s.id+1}" ${s.id===meta.sections.length?'disabled':''}>${front?'К билету 1 →':'Следующий раздел →'}</button></div></article>`;
   }
   const CARD_STATUS = {new:'Ещё не учил',known:'Знаю',repeat:'Повторить'};
   const CARD_KIND = {definition:'Определение',theorem:'Теорема',lemma:'Лемма',corollary:'Следствие',proposition:'Утверждение'};
@@ -317,6 +329,7 @@
   }
   function restoreReading(r) {
     if(Number.isFinite(history.state?.tfkpScroll)){window.scrollTo({top:history.state.tfkpScroll});return;}
+    if(r.mode==='corrected'&&r.page===1&&!r.y)return;
     if(!r.page&&!r.claim)return;
     const page=r.page||locationFor(cardById(r.claim),r.mode)?.page;
     const node=document.getElementById('theory-page-'+page);if(!node)return;
@@ -362,7 +375,7 @@
     if(a==='copy'){navigator.clipboard?.writeText(location.href);button.textContent='Ссылка скопирована';return;}
     if(a==='mode'){
       const mode=button.dataset.mode;
-      if(mode!==r.mode)navigate(ticketMode(mode)&&ticketMode(r.mode)?{mode,item:r.item}:lastRoutes[mode]||{mode,item:1});
+      if(mode!==r.mode)navigate(ticketMode(mode)&&ticketMode(r.mode)?{mode,item:r.item}:lastRoutes[mode]||startRoute(mode));
       return;
     }
     if(a==='section'){navigate({mode:button.dataset.mode,item:Number(button.dataset.item)});return;}
@@ -385,7 +398,7 @@
   }
   function isActive(){return new URLSearchParams(location.hash.slice(1)).get('section')==='theory';}
   function deactivate(taskId){if(taskId)lastTask='#task='+encodeURIComponent(taskId);if(!active)return;active=false;++version;cancelRendering();controller?.abort();}
-  window.TFKPTheory={isActive,render,deactivate,openClaim,openPage,validProgress,lastHash:()=>hashFor(lastRoutes.corrected||{mode:'corrected',item:1})};
+  window.TFKPTheory={isActive,render,deactivate,openClaim,openPage,validProgress,lastHash:()=>hashFor(lastRoutes.corrected||startRoute('corrected'))};
   window.addEventListener('popstate',()=>{restoreUi(history.state?.tfkpUI);query=history.state?.tfkpQuery??'';if(isActive())render();});
   window.addEventListener('tfkp:progress-changed',()=>{progress=readProgress();if(isActive())render();});
   window.addEventListener('storage',e=>{if(e.key===KEY){progress=readProgress();if(isActive())render();}});
