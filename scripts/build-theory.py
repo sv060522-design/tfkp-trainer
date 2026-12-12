@@ -340,6 +340,101 @@ def build_corrected():
         json.dumps(result, ensure_ascii=False, separators=(',', ':')) + '\n')
     print(f'Corrected edition: {len(sections)} tickets, {len(pages)} pages, {len(answers)} cards')
 
+def index_2026_edition(mode, filename, headings, cards, program_ids=None):
+    """Keep the supplied edition's pages, native links, and statement coordinates."""
+    path = ROOT / filename
+    with fitz.open(path) as doc:
+        sections = []
+        for index, (_, heading, start) in enumerate(headings):
+            number = index + 1
+            extra = number - 34 if mode == 'topics2026' and number > 34 else 0
+            label = f'Дополнение {extra}' if extra else (
+                f'Тема {number}' if mode == 'topics2026' else f'Билет {number}')
+            prefix = f'Дополнение {extra}. ' if extra else f'{number}. '
+            first = doc[start - 1].get_text()
+            assert heading.startswith(prefix) and first.startswith(label + '.')
+            source = re.search(r'^Хасанов:[^\n]*', first, re.M)
+            sections.append({
+                'id': number, 'title': heading.removeprefix(prefix), 'start': start,
+                'end': headings[index + 1][2] - 1 if number < len(headings) else len(doc),
+                'extra': extra, 'source': source[0] if source else '',
+                'programIds': program_ids[number] if program_ids else [],
+                'claimIds': [], 'references': [],
+            })
+
+        lines = [page_lines(page) for page in doc]
+        pages = []
+        answers = defaultdict(list)
+        statement_colors = {PURPLE, 0x713747}
+        for pi, page in enumerate(doc):
+            section = section_for(sections, pi + 1)
+            links = []
+            claims = []
+            pages.append({
+                'width': round(page.rect.width, 2), 'height': round(page.rect.height, 2),
+                'text': clean(re.sub(r'(?<=\w)-\s*\n\s*(?=[а-яё])', '', page.get_text())),
+                'section': section['id'] if section else None, 'links': links, 'claims': claims,
+            })
+            for link in page.get_links():
+                target = link['page']
+                assert 0 <= target < len(doc)
+                # Named destinations use bottom-left coordinates. Direct GoTo links use top-left.
+                y = doc[target].rect.height - link['to'].y if link.get('nameddest') else link['to'].y
+                links.append({
+                    'rect': [round(n, 2) for n in link['from']], 'doc': mode,
+                    'page': target + 1, 'y': round(max(0, y), 2),
+                    'label': clean(page.get_textbox(fitz.Rect(link['from']) + (-2, -3, 2, 3)))
+                             or f'Перейти на страницу {target + 1}',
+                })
+            if not section:
+                continue
+            for li, line in enumerate(lines[pi]):
+                match = HEAD.match(line['text'])
+                colors = line['colors'] & statement_colors
+                if not match or not colors:
+                    continue
+                cid = cards[claim_key(*match.groups())]['id']
+                rect = [round(n, 2) for n in line['rect']]
+                claims.append({'id': cid, 'rect': rect})
+                if cid not in section['claimIds']:
+                    section['claimIds'].append(cid)
+                answers[cid].append({
+                    'doc': mode, 'page': pi + 1, 'y': rect[1], 'section': section['id'],
+                    'segments': corrected_segments(doc, lines, pi, li, section['end'], min(colors)),
+                })
+        return {
+            'doc': {'file': './' + filename, 'pages': len(doc), 'sections': sections,
+                    'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'pageIndex': pages},
+            'answers': answers,
+        }
+
+def build_2026():
+    cards = {card['key']: card for card in json.loads((ROOT / 'data/theory.json').read_text())['cards']}
+    topics = 'sources/tfkp-topics-2026.pdf'
+    tickets = 'sources/tfkp-tickets-2026.pdf'
+    with fitz.open(ROOT / topics) as doc:
+        topic_headings = doc.get_toc()
+    with fitz.open(ROOT / tickets) as doc:
+        (_, _, index_page), *ticket_headings = doc.get_toc()
+        table = next(block[4].splitlines() for block in doc[index_page - 1].get_text('blocks')
+                     if block[4].startswith('№\nТема программы\nБилеты\n'))
+    assert len(topic_headings) == 37 and len(ticket_headings) == 32
+    program_ids = {n: [] for n in range(1, 33)}
+    for theme in range(1, 35):
+        number, title, references = table[theme * 3:theme * 3 + 3]
+        assert int(number) == theme and topic_headings[theme - 1][1] == f'{theme}. {title}'
+        for ticket in references.split(','):
+            program_ids[int(ticket)].append(theme)
+    editions = {
+        'topics2026': index_2026_edition('topics2026', topics, topic_headings, cards),
+        'tickets2026': index_2026_edition('tickets2026', tickets, ticket_headings, cards, program_ids),
+    }
+    for mode, edition in editions.items():
+        (ROOT / f'data/theory-{mode}.json').write_text(
+            json.dumps(edition, ensure_ascii=False, separators=(',', ':')) + '\n')
+        print(f"{mode}: {len(edition['doc']['sections'])} sections, "
+              f"{edition['doc']['pages']} pages, {len(edition['answers'])} cards")
+
 def main():
     (ROOT/'sources').mkdir(exist_ok=True)
     sources={'program':WORK/'upload/02-tfkp_20_full.pdf',
@@ -473,8 +568,13 @@ def main():
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--corrected', action='store_true', help='Index the corrected ticket PDF')
-    if parser.parse_args().corrected:
+    edition = parser.add_mutually_exclusive_group()
+    edition.add_argument('--corrected', action='store_true', help='Index the corrected ticket PDF')
+    edition.add_argument('--edition-2026', action='store_true', help='Index the main 2026/27 PDFs')
+    args = parser.parse_args()
+    if args.edition_2026:
+        build_2026()
+    elif args.corrected:
         build_corrected()
     else:
         main()

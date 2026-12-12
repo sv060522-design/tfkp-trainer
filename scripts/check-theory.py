@@ -96,3 +96,45 @@ for cid,answer in corrected['answers'].items():
         assert p['section']==loc['section'] and any(c['id']==cid for c in p['claims'])
 print(f'Theory source OK: 20 topics, 32 tickets, 25 book chapters, 405 PDF pages, 172 statement cards, {total_links} valid links')
 print('Corrected edition OK: 32 tickets, 138 PDF pages, 171 statement cards, all PDF links preserved')
+
+for mode, sections, count, filename in [
+    ('topics2026', 37, 156, 'tfkp-topics-2026.pdf'),
+    ('tickets2026', 32, 158, 'tfkp-tickets-2026.pdf'),
+]:
+    edition=json.loads((root/f'data/theory-{mode}.json').read_text())
+    meta=edition['doc']
+    path=root/'sources'/filename
+    with fitz.open(path) as doc:
+        assert meta['file']=='./sources/'+filename
+        assert hashlib.sha256(path.read_bytes()).hexdigest()==meta['sha256']
+        assert len(doc)==meta['pages']==len(meta['pageIndex'])==count
+        assert len(meta['sections'])==sections and len(edition['answers'])==171
+        toc=doc.get_toc()[-sections:]
+        assert [s['start'] for s in meta['sections']]==[entry[2] for entry in toc]
+        assert meta['sections'][-1]['end']==count
+        for i,s in enumerate(meta['sections'],1):
+            assert s['id']==i
+            assert s['extra']==(max(0,i-34) if mode=='topics2026' else 0)
+            assert s['end']==(toc[i][2]-1 if i<sections else count)
+            assert all(p['section']==i for p in meta['pageIndex'][s['start']-1:s['end']])
+            assert all(any(loc['section']==i for loc in edition['answers'][cid]) for cid in s['claimIds'])
+        for page,entry in zip(doc,meta['pageIndex'],strict=True):
+            for original,link in zip(page.get_links(),entry['links'],strict=True):
+                x0,y0,x1,y1=link['rect']
+                assert 0<=x0<x1<=entry['width'] and 0<=y0<y1<=entry['height']
+                assert link['doc']==mode and link['page']==original['page']+1
+                assert abs(link['y']-(doc[original['page']].rect.height-original['to'].y))<.01
+        for cid,locations in edition['answers'].items():
+            assert cid in cards and locations
+            for loc in locations:
+                page=meta['pageIndex'][loc['page']-1]
+                assert page['section']==loc['section'] and any(c['id']==cid for c in page['claims'])
+                assert loc['segments'] and loc['segments'][0]['page']==loc['page']
+                for seg in loc['segments']:
+                    p=meta['pageIndex'][seg['page']-1]
+                    x0,y0,x1,y1=seg['rect']
+                    assert 0<=x0<x1<=p['width'] and 0<=y0<y1<=p['height']
+        if mode=='tickets2026':
+            assert set(n for s in meta['sections'] for n in s['programIds'])==set(range(1,35))
+            assert meta['sections'][12]['programIds']==[13,34]
+    print(f'{mode} OK: {sections} sections, {count} PDF pages, 171 statement cards, all PDF links preserved')

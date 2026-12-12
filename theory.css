@@ -5,6 +5,9 @@
 .ambiguity-count { font-size:13px; padding:10px; background:#fff5dc; color:#775100; text-align:left; }
 .ambiguity-note { margin:16px 24px 0; line-height:1.55; }
 .theory-tabs { display:flex; flex-wrap:wrap; gap:8px; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--panel-2); }
+.theory-archive { flex-basis:100%; align-self:center; font-size:13px; }
+.theory-archive summary { width:fit-content; padding:4px 0; color:var(--muted); }
+.theory-archive > div { display:flex; flex-wrap:wrap; gap:8px; margin-top:7px; }
 .theory-layout { display:grid; grid-template-columns:330px minmax(0,1fr); }
 .theory-sidebar { border-right:1px solid var(--line); background:#f3ede2; padding:20px 16px; overflow:auto; max-height:calc(100vh - 145px); position:sticky; top:73px; align-self:start; }
 .theory-sidebar input { width:100%; padding:12px; border:1px solid var(--line); border-radius:12px; background:white; }
