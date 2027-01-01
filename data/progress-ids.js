@@ -4,5 +4,7 @@
  ids.topics.push(...Array.from({length:32},(_,index)=>"corrected-"+(index+1)));
  ids.topics.push(...Array.from({length:37},(_,index)=>"topics2026-"+(index+1)),
                  ...Array.from({length:32},(_,index)=>"tickets2026-"+(index+1)));
+ ids.topics.push(...Array.from({length:37},(_,index)=>"topics2027-"+(index+1)),
+                 ...Array.from({length:32},(_,index)=>"tickets2027-"+(index+1)));
  if(typeof module!=="undefined")module.exports=ids;else window.TFKP_SYNC_IDS=ids;
 })();

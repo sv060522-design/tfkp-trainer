@@ -3,25 +3,27 @@
   'use strict';
   const KEY = 'tfkp-trainer-theory-progress-v1';
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const MAIN_MODES = {topics2026:'По темам · 34', tickets2026:'По билетам · 32', quiz:'Самопроверка', book:'Учебник Хасанова'};
-  const ARCHIVE_MODES = {corrected:'Исправленные билеты', tickets:'Прежние билеты', program:'Программа · 20 тем'};
+  const MAIN_MODES = {topics2027:'По темам · 34', tickets2027:'По билетам · 32', quiz:'Самопроверка', book:'Учебник Хасанова'};
+  const ARCHIVE_MODES = {topics2026:'Темы · редакция 12.12.2026', tickets2026:'Билеты · редакция 12.12.2026', corrected:'Исправленные билеты', tickets:'Прежние билеты', program:'Программа · 20 тем'};
   const MODES = {...MAIN_MODES,...ARCHIVE_MODES};
-  const DOCUMENT_LABELS = {topics2026:'Темы программы · 2026/27', tickets2026:'Билеты · 2026/27',
+  const DOCUMENT_LABELS = {topics2027:'Темы · редакция 01.01.2027', tickets2027:'Билеты · редакция 01.01.2027',
     book:MAIN_MODES.book, ...ARCHIVE_MODES};
-  const DEFAULT_MODE = 'topics2026';
+  const DEFAULT_MODE = 'topics2027';
   const INTRO_TITLE = 'База и легенда';
   const FRONT_PAGES = {
+    topics2027:[INTRO_TITLE,'Оглавление сборника'],
+    tickets2027:[INTRO_TITLE,'Оглавление сборника','Указатель по 34 темам'],
     topics2026:[INTRO_TITLE,'Оглавление сборника'],
     tickets2026:[INTRO_TITLE,'Оглавление сборника','Указатель по 34 темам'],
     corrected:[INTRO_TITLE,'Оглавление сборника'],
   };
   const startRoute = mode => ({mode,item:1,page:FRONT_PAGES[mode]?1:0});
   const legacyTicketMode = mode => mode==='corrected'||mode==='tickets';
-  const ticketMode = mode => mode==='tickets2026'||legacyTicketMode(mode);
-  const topicMode = mode => mode==='topics2026'||mode==='program';
-  const sectionName = (mode,s) => s.extra&&mode==='topics2026'?`Дополнение ${s.extra}`:
+  const ticketMode = mode => ['tickets2027','tickets2026'].includes(mode)||legacyTicketMode(mode);
+  const topicMode = mode => ['topics2027','topics2026'].includes(mode)||mode==='program';
+  const sectionName = (mode,s) => s.extra&&['topics2027','topics2026'].includes(mode)?`Дополнение ${s.extra}`:
     `${ticketMode(mode)?'Билет':topicMode(mode)?'Тема':'§'} ${s.id}`;
-  const CONTENTS = {topics2026:'34 темы и 3 дополнения',tickets2026:'32 билета',corrected:'База и 32 билета',
+  const CONTENTS = {topics2027:'34 темы и 3 дополнения',tickets2027:'32 билета',topics2026:'34 темы и 3 дополнения',tickets2026:'32 билета',corrected:'База и 32 билета',
     tickets:'32 предполагаемых билета',book:'25 параграфов учебника',program:'20 пунктов программы'};
   const searchText = text => String(text??'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\s+/g,' ').trim();
   let data, dataPromise, pdfLibPromise, observer, version = 0, active = false, lastTask = '';
@@ -54,7 +56,7 @@
     if (['program','name','status','random'].includes(prefs.sort)) quizSort=prefs.sort;
     if (['fit','1','1.5','2'].includes(prefs.zoom)) zoom=prefs.zoom;
     quizOnlySelected=!!prefs.onlySelected;
-    const hasCurrentEdition=['topics2026','tickets2026'].includes(prefs.lastMainDoc);
+    const hasCurrentEdition=['topics2027','tickets2027'].includes(prefs.lastMainDoc);
     if((hasCurrentEdition||!Object.hasOwn(ARCHIVE_MODES,prefs.scopeDoc))&&Object.hasOwn(DOCUMENT_LABELS,prefs.scopeDoc)){
       quizScopeDoc=prefs.scopeDoc;
       if(prefs.topic==='all'||/^\d{1,2}$/.test(prefs.topic||''))quizTopic=prefs.topic;
@@ -112,7 +114,7 @@
     const locations=card.locations[preferred];
     const item=section??(current.mode===preferred?current.item:0);
     return locations?.find(l=>l.section===item) || locations?.[0] ||
-      card.locations.topics2026?.[0] || card.locations.tickets2026?.[0] || card.locations.program?.[0] || card.locations.tickets?.[0];
+      card.locations.topics2027?.[0] || card.locations.tickets2027?.[0] || card.locations.topics2026?.[0] || card.locations.tickets2026?.[0] || card.locations.program?.[0] || card.locations.tickets?.[0];
   }
   function openClaim(id,preferred=route().mode,section) {
     const card=cardById(id); if(!card)return;
@@ -137,18 +139,22 @@
       if(!r.ok)throw Error('Теория не загрузилась');
       return r.json();
     };
-    dataPromise ||= Promise.all(['theory','theory-corrected','theory-topics2026','theory-tickets2026'].map(name=>load(`./data/${name}.json`))).then(([v,corrected,topics,tickets])=>{
+    dataPromise ||= Promise.all(['theory','theory-corrected','theory-topics2026','theory-tickets2026','theory-topics2027','theory-tickets2027'].map(name=>load(`./data/${name}.json`))).then(([v,corrected,topics,tickets,newTopics,newTickets])=>{
       if(v.schemaVersion!==1 || !Array.isArray(v.cards) || !v.docs?.program || v.docs.program.sections.length!==20 ||
         v.docs.tickets.sections.length!==32 || corrected.doc?.sections.length!==32 || !isObject(corrected.answers) ||
         topics.doc?.sections.length!==37 || tickets.doc?.sections.length!==32 ||
-        !isObject(topics.answers)||!isObject(tickets.answers))throw Error('Формат теории не распознан');
-      v.docs={topics2026:topics.doc,tickets2026:tickets.doc,book:v.docs.book,corrected:corrected.doc,
+        !isObject(topics.answers)||!isObject(tickets.answers)||newTopics.doc?.sections.length!==37||newTickets.doc?.sections.length!==32||!isObject(newTopics.answers)||!isObject(newTickets.answers))throw Error('Формат теории не распознан');
+      v.docs={topics2027:newTopics.doc,tickets2027:newTickets.doc,topics2026:topics.doc,tickets2026:tickets.doc,book:v.docs.book,corrected:corrected.doc,
         program:v.docs.program,tickets:v.docs.tickets};
+      v.sourceNotes.topics2027='Экзаменационная программа Б. О. Волкова · редакция 01.01.2027';
+      v.sourceNotes.tickets2027='Пособие по А. А. Хасанову · редакция 01.01.2027';
       v.sourceNotes.topics2026='Экзаменационная программа Б. О. Волкова · 2026/27';
       v.sourceNotes.tickets2026='Пособие по А. А. Хасанову · 2026/27';
       for(const card of v.cards){
         const answer=corrected.answers[card.id];
         if(answer){card.locations.corrected=answer.locations;card.correctedSegments=answer.segments;}
+        if(newTopics.answers[card.id])card.locations.topics2027=newTopics.answers[card.id];
+        if(newTickets.answers[card.id])card.locations.tickets2027=newTickets.answers[card.id];
         if(topics.answers[card.id])card.locations.topics2026=topics.answers[card.id];
         if(tickets.answers[card.id])card.locations.tickets2026=tickets.answers[card.id];
       }
@@ -169,7 +175,7 @@
   }
   function modeTabs(r) {
     const buttons = modes=>Object.entries(modes).map(([key,label])=>`<button class="${key===r.mode?'primary':''}" data-action="mode" data-mode="${key}" aria-pressed="${key===r.mode}">${label}</button>`).join('');
-    return `<nav class="theory-tabs" aria-label="Способ изучения теории">${buttons(MAIN_MODES)}<details class="theory-archive" ${Object.hasOwn(ARCHIVE_MODES,r.mode)?'open':''}><summary>Архив теории</summary><div>${buttons(ARCHIVE_MODES)}</div></details></nav>`;
+    return `<nav class="theory-tabs" aria-label="Способ изучения теории">${buttons(MAIN_MODES)}<details class="theory-archive" ${Object.hasOwn(ARCHIVE_MODES,r.mode)?'open':''}><summary>Архив версий</summary><div>${buttons(ARCHIVE_MODES)}</div></details></nav>`;
   }
   function searchResults(r) {
     const q=searchText(query);
@@ -200,7 +206,7 @@
     const meta = data.docs[doc];
     const front = FRONT_PAGES[doc]?.[r.page-1];
     const intro = FRONT_PAGES[doc]?`<button class="theory-section ${r.page===1?'active':''}" data-action="page" data-doc="${doc}" data-page="1"><span>${INTRO_TITLE}<small>с. 1</small></span></button>`:'';
-    const sections = meta.sections.map(s=>`<button class="theory-section ${r.mode===doc&&!front&&r.item===s.id?'active':''}" data-action="section" data-mode="${doc}" data-item="${s.id}"><span class="theory-section-number">${doc==='topics2026'&&s.extra?s.extra:s.id}</span><span>${E(s.title)}<small>${s.extra?'Дополнение · ':''}с. ${s.start}–${s.end}${progress.topics[doc+'-'+s.id]?' · ✓ прочитано':''}</small></span></button>`).join('');
+    const sections = meta.sections.map(s=>`<button class="theory-section ${r.mode===doc&&!front&&r.item===s.id?'active':''}" data-action="section" data-mode="${doc}" data-item="${s.id}"><span class="theory-section-number">${['topics2027','topics2026'].includes(doc)&&s.extra?s.extra:s.id}</span><span>${E(s.title)}<small>${s.extra?'Дополнение · ':''}с. ${s.start}–${s.end}${progress.topics[doc+'-'+s.id]?' · ✓ прочитано':''}</small></span></button>`).join('');
     return `<aside class="theory-sidebar"><div class="theory-search"><label for="theory-search">Поиск по всей теории</label><input id="theory-search" type="search" placeholder="Например: Лоран, Морера, 9.1" value="${E(query)}" autocomplete="off"></div>${searchResults(r)}<details class="theory-contents" ${window.innerWidth>900?'open':''}><summary>${CONTENTS[doc]}</summary><div class="theory-section-list">${intro}${sections}</div></details><div class="theory-progress-summary"><strong>${Object.values(progress.topics).filter(Boolean).length}</strong> разделов прочитано<br><strong>${Object.values(progress.cards).filter(v=>v==='known').length}</strong> формулировок знаю<button data-action="progress">Прогресс теории</button></div></aside>`;
   }
   function pageMarkup(doc,page,clip=null) {
@@ -215,7 +221,7 @@
     const standalonePage=r.page && (r.page<s.start||r.page>s.end);
     const pages=standalonePage?[r.page]:Array.from({length:s.end-s.start+1},(_,i)=>s.start+i);
     const key=r.mode+'-'+s.id;
-    const counterpartMode = {topics2026:'tickets2026',tickets2026:'topics2026',program:'corrected',
+    const counterpartMode = {topics2027:'tickets2027',tickets2027:'topics2027',topics2026:'tickets2026',tickets2026:'topics2026',program:'corrected',
       corrected:'program',tickets:'program'}[r.mode];
     const counterparts = topicMode(r.mode)?data.docs[counterpartMode].sections.filter(t=>t.programIds.includes(s.id)):
       ticketMode(r.mode)?s.programIds.map(id=>getSection(counterpartMode,id)):[];
@@ -229,10 +235,10 @@
   }
   const CARD_STATUS = {new:'Ещё не учил',known:'Знаю',repeat:'Повторить'};
   const CARD_KIND = {definition:'Определение',theorem:'Теорема',lemma:'Лемма',corollary:'Следствие',proposition:'Утверждение'};
-  const quizScopeMatch = scope => /^(topics2026|tickets2026|program|corrected|tickets|book)-(all|\d+)$/.exec(scope);
+  const quizScopeMatch = scope => /^(topics2027|tickets2027|topics2026|tickets2026|program|corrected|tickets|book)-(all|\d+)$/.exec(scope);
   function quizScope() { return quizScopeDoc+'-'+quizTopic; }
   function sourceCards(source) {
-    return ['topics2026','tickets2026','corrected'].includes(source)
+    return ['topics2027','tickets2027','topics2026','tickets2026','corrected'].includes(source)
       ? data.cards.filter(c=>c.locations[source]?.length) : data.cards;
   }
   function quizPool(selectedOnly=true) {
@@ -269,8 +275,8 @@
   }
   function quizSourceOptions() {
     const options=modes=>Object.entries(modes).map(([v,l])=>`<option value="${v}" ${quizScopeDoc===v?'selected':''}>${l}</option>`).join('');
-    const {topics2026,tickets2026,book}=MAIN_MODES;
-    return options({topics2026,tickets2026,book})+`<optgroup label="Архив теории">${options(ARCHIVE_MODES)}</optgroup>`;
+    const {topics2027,tickets2027,book}=MAIN_MODES;
+    return options({topics2027,tickets2027,book})+`<optgroup label="Архив версий">${options(ARCHIVE_MODES)}</optgroup>`;
   }
   function quizMarkup(r) {
     const scope=quizScopeMatch(r.scope);
@@ -280,13 +286,13 @@
     if(!pool.some(c=>c.id===quizId)&&!(quizReveal&&r.card===quizId&&cardById(quizId)))selectQuizCard();
     const c=cardById(quizId);
     const loc=locationFor(c,quizScopeDoc,Number(quizTopic));
-    const editionSegments=['topics2026','tickets2026'].includes(quizScopeDoc)?loc?.segments:
+    const editionSegments=['topics2027','tickets2027','topics2026','tickets2026'].includes(quizScopeDoc)?loc?.segments:
       quizScopeDoc==='corrected'?c?.correctedSegments:null;
     const answerDoc=editionSegments?loc.doc:c?.answerDoc;
     const answerSegments=editionSegments||c?.segments;
     const available=sourceCards(quizScopeDoc);
     const counts=Object.fromEntries(['new','repeat','known'].map(status=>[status,available.filter(c=>(progress.cards[c.id]||'new')===status).length]));
-    const topicLabels=[...new Set((c?.locations.topics2026||[]).map(l=>sectionName('topics2026',getSection('topics2026',l.section))))].join(', ');
+    const topicLabels=[...new Set((c?.locations.topics2027||[]).map(l=>sectionName('topics2027',getSection('topics2027',l.section))))].join(', ');
     return `<article class="card theory-quiz">
       <div class="theory-article-head"><span class="chip blue">Самопроверка</span><h2>Вспомни формулировку</h2>
         <p>Вопросы названы по смыслу. Вспомни определение или утверждение, затем раскрой ответ и проверь все условия.</p>
@@ -396,7 +402,7 @@
       app.innerHTML=`<div class="app-shell theory-shell">${header()}${modeTabs(r)}<div class="theory-layout">${sidebar(r)}<main class="theory-main">${progressError?`<p class="quality-note" role="alert">${E(progressError)}</p>`:''}${r.mode==='quiz'?quizMarkup(r):readerMarkup(r)}${progressMarkup()}</main></div></div>`;
       app.dataset.build=window.TFKP_BUILD||'';
       lastRoutes[r.mode]=r;
-      if(r.mode==='topics2026'||r.mode==='tickets2026')lastMainDoc=r.mode;
+      if(r.mode==='topics2027'||r.mode==='tickets2027')lastMainDoc=r.mode;
       savePreferences(); window.TFKPSync?.mount();
       app.addEventListener('click',onClick,{signal:eventController().signal});
       document.getElementById('theory-import').value=draft;

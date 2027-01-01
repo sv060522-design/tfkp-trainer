@@ -245,6 +245,9 @@ def corrected_segments(doc, lines, start_page, start_line, end, color):
         for li, line in enumerate(lines[pi]):
             if pi == start_page and li < start_line:
                 continue
+            if (pi != start_page and line['rect'][1] < 35 and
+                (line['text'] in ('К оглавлению','ТФКП') or line['text'].isdigit())):
+                continue
             if line['rect'][1] > page.rect.height - 38:
                 continue
             first = (pi, li) == (start_page, start_line)
@@ -263,7 +266,7 @@ def corrected_segments(doc, lines, start_page, start_line, end, color):
     return segments
 
 def build_corrected():
-    legacy = json.loads((ROOT / 'data/theory.json').read_text())
+    legacy = json.loads((ROOT / 'data/theory.json').read_text(encoding='utf8'))
     cards = {card['key']: card for card in legacy['cards']}
     filename = 'sources/tfkp-tickets-corrected.pdf'
     path = ROOT / filename
@@ -337,7 +340,7 @@ def build_corrected():
         'answers': answers,
     }
     (ROOT / 'data/theory-corrected.json').write_text(
-        json.dumps(result, ensure_ascii=False, separators=(',', ':')) + '\n')
+        json.dumps(result, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf8')
     print(f'Corrected edition: {len(sections)} tickets, {len(pages)} pages, {len(answers)} cards')
 
 def index_2026_edition(mode, filename, headings, cards, program_ids=None):
@@ -347,12 +350,12 @@ def index_2026_edition(mode, filename, headings, cards, program_ids=None):
         sections = []
         for index, (_, heading, start) in enumerate(headings):
             number = index + 1
-            extra = number - 34 if mode == 'topics2026' and number > 34 else 0
+            extra = number - 34 if mode.startswith('topics') and number > 34 else 0
             label = f'Дополнение {extra}' if extra else (
-                f'Тема {number}' if mode == 'topics2026' else f'Билет {number}')
+                f'Тема {number}' if mode.startswith('topics') else f'Билет {number}')
             prefix = f'Дополнение {extra}. ' if extra else f'{number}. '
             first = doc[start - 1].get_text()
-            assert heading.startswith(prefix) and first.startswith(label + '.')
+            assert heading.startswith(prefix) and any(line.startswith(label + '.') for line in first.splitlines()[:8])
             source = re.search(r'^Хасанов:[^\n]*', first, re.M)
             sections.append({
                 'id': number, 'title': heading.removeprefix(prefix), 'start': start,
@@ -408,10 +411,10 @@ def index_2026_edition(mode, filename, headings, cards, program_ids=None):
             'answers': answers,
         }
 
-def build_2026():
-    cards = {card['key']: card for card in json.loads((ROOT / 'data/theory.json').read_text())['cards']}
-    topics = 'sources/tfkp-topics-2026.pdf'
-    tickets = 'sources/tfkp-tickets-2026.pdf'
+def build_2026(year='2026'):
+    cards = {card['key']: card for card in json.loads((ROOT / 'data/theory.json').read_text(encoding='utf8'))['cards']}
+    topics = f'sources/tfkp-topics-{year}.pdf'
+    tickets = f'sources/tfkp-tickets-{year}.pdf'
     with fitz.open(ROOT / topics) as doc:
         topic_headings = doc.get_toc()
     with fitz.open(ROOT / tickets) as doc:
@@ -426,12 +429,12 @@ def build_2026():
         for ticket in references.split(','):
             program_ids[int(ticket)].append(theme)
     editions = {
-        'topics2026': index_2026_edition('topics2026', topics, topic_headings, cards),
-        'tickets2026': index_2026_edition('tickets2026', tickets, ticket_headings, cards, program_ids),
+        f'topics{year}': index_2026_edition(f'topics{year}', topics, topic_headings, cards),
+        f'tickets{year}': index_2026_edition(f'tickets{year}', tickets, ticket_headings, cards, program_ids),
     }
     for mode, edition in editions.items():
         (ROOT / f'data/theory-{mode}.json').write_text(
-            json.dumps(edition, ensure_ascii=False, separators=(',', ':')) + '\n')
+            json.dumps(edition, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf8')
         print(f"{mode}: {len(edition['doc']['sections'])} sections, "
               f"{edition['doc']['pages']} pages, {len(edition['answers'])} cards")
 
@@ -571,8 +574,11 @@ if __name__ == '__main__':
     edition = parser.add_mutually_exclusive_group()
     edition.add_argument('--corrected', action='store_true', help='Index the corrected ticket PDF')
     edition.add_argument('--edition-2026', action='store_true', help='Index the main 2026/27 PDFs')
+    edition.add_argument('--edition-2027', action='store_true', help='Index the January 2027 revision without changing previous versions')
     args = parser.parse_args()
-    if args.edition_2026:
+    if args.edition_2027:
+        build_2026('2027')
+    elif args.edition_2026:
         build_2026()
     elif args.corrected:
         build_corrected()

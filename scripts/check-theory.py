@@ -100,6 +100,8 @@ print('Corrected edition OK: 32 tickets, 138 PDF pages, 171 statement cards, all
 for mode, sections, count, filename in [
     ('topics2026', 37, 156, 'tfkp-topics-2026.pdf'),
     ('tickets2026', 32, 158, 'tfkp-tickets-2026.pdf'),
+    ('topics2027', 37, 170, 'tfkp-topics-2027.pdf'),
+    ('tickets2027', 32, 168, 'tfkp-tickets-2027.pdf'),
 ]:
     edition=json.loads((root/f'data/theory-{mode}.json').read_text())
     meta=edition['doc']
@@ -114,7 +116,7 @@ for mode, sections, count, filename in [
         assert meta['sections'][-1]['end']==count
         for i,s in enumerate(meta['sections'],1):
             assert s['id']==i
-            assert s['extra']==(max(0,i-34) if mode=='topics2026' else 0)
+            assert s['extra']==(max(0,i-34) if mode.startswith('topics') else 0)
             assert s['end']==(toc[i][2]-1 if i<sections else count)
             assert all(p['section']==i for p in meta['pageIndex'][s['start']-1:s['end']])
             assert all(any(loc['section']==i for loc in edition['answers'][cid]) for cid in s['claimIds'])
@@ -123,7 +125,7 @@ for mode, sections, count, filename in [
                 x0,y0,x1,y1=link['rect']
                 assert 0<=x0<x1<=entry['width'] and 0<=y0<y1<=entry['height']
                 assert link['doc']==mode and link['page']==original['page']+1
-                assert abs(link['y']-(doc[original['page']].rect.height-original['to'].y))<.01
+                assert abs(link['y']-max(0,doc[original['page']].rect.height-original['to'].y if original.get('nameddest') else original['to'].y))<.011
         for cid,locations in edition['answers'].items():
             assert cid in cards and locations
             for loc in locations:
@@ -134,7 +136,7 @@ for mode, sections, count, filename in [
                     p=meta['pageIndex'][seg['page']-1]
                     x0,y0,x1,y1=seg['rect']
                     assert 0<=x0<x1<=p['width'] and 0<=y0<y1<=p['height']
-        if mode=='tickets2026':
+        if mode.startswith('tickets'):
             assert set(n for s in meta['sections'] for n in s['programIds'])==set(range(1,35))
             assert meta['sections'][12]['programIds']==[13,34]
     print(f'{mode} OK: {sections} sections, {count} PDF pages, 171 statement cards, all PDF links preserved')

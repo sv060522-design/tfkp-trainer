@@ -6,7 +6,9 @@ const data=JSON.parse(fs.readFileSync(path.join(root,'data/theory.json')));
 const corrected=JSON.parse(fs.readFileSync(path.join(root,'data/theory-corrected.json')));
 const topics=JSON.parse(fs.readFileSync(path.join(root,'data/theory-topics2026.json')));
 const tickets=JSON.parse(fs.readFileSync(path.join(root,'data/theory-tickets2026.json')));
-const sources={'theory.json':data,'theory-corrected.json':corrected,'theory-topics2026.json':topics,'theory-tickets2026.json':tickets};
+const newTopics=JSON.parse(fs.readFileSync(path.join(root,'data/theory-topics2027.json')));
+const newTickets=JSON.parse(fs.readFileSync(path.join(root,'data/theory-tickets2027.json')));
+const sources={'theory-topics2027.json':newTopics,'theory-tickets2027.json':newTickets,'theory.json':data,'theory-corrected.json':corrected,'theory-topics2026.json':topics,'theory-tickets2026.json':tickets};
 const code=fs.readFileSync(path.join(root,'theory.js'),'utf8');
 const tick=()=>new Promise(resolve=>setTimeout(resolve,15));
 function boot(hash,storage={}){
@@ -99,7 +101,7 @@ function boot(hash,storage={}){
  const key='tfkp-trainer-theory-progress-v1';
  const e=boot('#section=theory&mode=corrected&page=1',{[key]:JSON.stringify({topics:{'tickets-32':true},cards:{}})});
  await e.render();
- assert.match(e.w.TFKPTheory.lastHash(),/mode=topics2026&item=1&page=1$/);
+ assert.match(e.w.TFKPTheory.lastHash(),/mode=topics2027&item=1&page=1$/);
  assert.equal(e.app.querySelector('.theory-article h2').textContent,'База и легенда');
  assert.deepEqual([...e.app.querySelectorAll('.theory-reader .theory-page')].map(p=>p.dataset.page),['1']);
  const sections=e.app.querySelectorAll('.theory-section');
@@ -122,7 +124,7 @@ function boot(hash,storage={}){
  assert.match(e.app.querySelector('.theory-search-hit[data-page="1"]').textContent,/База и легенда/);
  await find('Билет №32');
  const hits=e.app.querySelectorAll('.theory-search-hit[data-item="32"]');
- assert.deepEqual([...hits].map(hit=>hit.dataset.mode),['corrected','tickets2026','tickets']);
+ assert.deepEqual([...hits].map(hit=>hit.dataset.mode),['corrected','tickets2027','tickets2026','tickets']);
  hits[0].click();await tick();
  assert(e.app.querySelector('.theory-page[data-doc="corrected"][data-page="138"]'));
  e.click('[data-action="mode"][data-mode="tickets"]');await tick();
@@ -140,12 +142,12 @@ function boot(hash,storage={}){
    [key]:JSON.stringify({topics:{'program-8':true},cards:{'theorem-11-2':'known'}}),
    [key+'-preferences']:JSON.stringify({scopeDoc:'program',topic:'8',routes:{quiz:{mode:'quiz',scope:'program-8'}}}),
  });await f.render();
- assert.match(f.w.TFKPTheory.lastHash(),/mode=topics2026&item=1&page=1$/);
+ assert.match(f.w.TFKPTheory.lastHash(),/mode=topics2027&item=1&page=1$/);
  assert.equal(f.app.querySelector('.theory-contents summary').textContent,'34 темы и 3 дополнения');
  assert.equal(f.app.querySelector('.theory-archive').open,false);
- assert(f.app.querySelector('.theory-page[data-doc="topics2026"][data-page="1"]'));
+ assert(f.app.querySelector('.theory-page[data-doc="topics2027"][data-page="1"]'));
  f.click('[data-action="mode"][data-mode="quiz"]');await tick();
- assert.equal(f.app.querySelector('#quiz-source').value,'topics2026');
+ assert.equal(f.app.querySelector('#quiz-source').value,'topics2027');
  assert.equal(f.app.querySelector('#quiz-topic').value,'all');
  f.click('[data-action="mode"][data-mode="topics2026"]');await tick();
  f.click('.theory-section[data-item="34"]');await tick();
@@ -171,6 +173,21 @@ function boot(hash,storage={}){
  f.click('[data-action="practice-section"]');await tick();
  f.click('[data-action="reveal"]');await tick();
  assert(f.app.querySelector('.theory-quiz-answer .theory-page[data-doc="tickets2026"][data-page="158"]'));
+ const g=boot('#section=theory',{
+   [key]:JSON.stringify({topics:{'topics2026-10':true},cards:{'theorem-11-2':'known'}}),
+ });await g.render();
+ assert.match(g.w.TFKPTheory.lastHash(),/mode=topics2027&item=1&page=1$/);
+ assert.equal(g.app.querySelector('.theory-archive').open,false);
+ assert.equal(g.app.querySelector('.theory-archive summary').textContent,'Архив версий');
+ assert(g.app.querySelector('.theory-archive [data-mode="topics2026"]'));
+ g.click('[data-action="mode"][data-mode="tickets2027"]');await tick();
+ g.click('.theory-section[data-item="32"]');await tick();
+ assert(g.app.querySelector('.theory-page[data-doc="tickets2027"][data-page="'+newTickets.doc.pages+'"]'));
+ g.click('[data-action="practice-section"]');await tick();
+ g.click('[data-action="reveal"]');await tick();
+ assert(g.app.querySelector('.theory-quiz-answer .theory-page[data-doc="tickets2027"]'));
+ assert.equal(JSON.parse(g.w.localStorage.getItem(key)).topics['topics2026-10'],true);
+ g.dom.window.close();
  f.dom.window.close();
  e.dom.window.close();
  c.dom.window.close();d.dom.window.close();
