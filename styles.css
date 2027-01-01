@@ -140,6 +140,7 @@ textarea { min-height: 90px; width: 100%; border: 1px solid var(--line); border-
 }
 .solution-diagram { margin: 1.25rem 0; text-align: center; }
 .solution-diagram svg { display: block; width: 100%; max-width: 460px; margin: auto; background: #fff; border-radius: 12px; font: 15px sans-serif; }
+.solution-diagram img { display: block; width: auto; max-width: 100%; max-height: 480px; height: auto; margin: auto; background: #fff; border-radius: 12px; }
 .solution-diagram figcaption { margin-top: .5rem; color: #64748b; font-size: .875rem; }
 .mapping-panels { display: grid; grid-template-columns: minmax(0,1fr) 24px minmax(0,1fr); align-items: center; gap: 6px; }
 .mapping-arrow { font-size: 24px; color: #475569; }

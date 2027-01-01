@@ -137,6 +137,7 @@ function render(opts={}){
  window.TFKPSync?.mount();restoreFocus(focus);if(window.MathJax?.typesetPromise){window.MathJax.typesetPromise().catch(()=>{});}
 }
 function renderTaskDiagram(t) {
+  if (/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(t.figurePng||"")) return `<figure class="solution-diagram"><img src="${escapeHtml(t.figurePng)}" alt="Рисунок к решению" loading="lazy"><figcaption>${escapeHtml(t.figureCaption||"Схема к решению")}</figcaption></figure>`;
   if (['keyhole','jordan'].includes(t.diagram?.type)) return renderMethodDiagram(t.diagram);
   if (t.diagram?.type === 'annulus') return renderAnnulusDiagram(t.diagram);
   if (t.diagram?.type === 'roots') return renderRootsDiagram(t.diagram);

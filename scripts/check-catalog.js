@@ -19,7 +19,7 @@ const all = raw.map(task => ({ ...task, ...(context.window.TFKP_TASK_OVERRIDES[t
 const sourceNotes = all.filter(task => task.status === 'raw-memory');
 const exercises = all.filter(task => task.status !== 'raw-memory');
 const published = exercises.filter(task => task.statementPretty && task.answer && task.solution);
-assert(published.length >= 500, 'catalogue must contain at least 500 solved tasks');
+assert(published.length >= 522, 'catalogue must contain at least 522 solved tasks');
 assert.equal(published.length, exercises.length, 'an exercise is missing its statement, answer or solution');
 assert.equal(sourceNotes.length, 72, 'incomplete exam recollections are source notes');
 assert(published.every(task => task.sourceLabel && task.solution.length >= 150));
@@ -46,8 +46,8 @@ for (const [variantId, count] of [
 }
 assert(published.every(task => task.statementPretty.trim() && task.answer.trim() && task.solution.trim()));
 const textbook = all.filter(task => task.type === 'textbook');
-assert.equal(textbook.length, 33, 'textbook practice count');
-assert.equal(published.filter(task => task.type === 'oral').length, 20, 'oral task count');
+assert.equal(textbook.length, 36, 'textbook practice count');
+assert.equal(published.filter(task => task.type === 'oral').length, 39, 'oral task count');
 for (let v=1; v<=4; v++) {
   const tasks = published.filter(task => task.variantId === `2001-2002-осень-v${v}`);
   assert.equal(tasks.length, 6, 'split autumn 2001 variant');
@@ -79,7 +79,15 @@ context.window.TFKP_MERGE_OVERRIDES({ '2022-2023-osen-v1-n1': { notes: 'merge ch
 assert.equal(context.window.TFKP_TASK_OVERRIDES['2022-2023-osen-v1-n1'].solution, before.solution);
 
 const reviewed = require('./load-catalog').loadCatalog().tasks;
-assert.equal(reviewed.length, 500);
+const added = reviewed.filter(t=>t.tags.includes('2027 · дополнение'));
+assert.equal(added.length,22);
+assert.equal(added.filter(t=>t.kind==='oral').length,19);
+assert.equal(added.filter(t=>t.kind==='textbook').length,3);
+assert.equal(added.filter(t=>t.figurePng).length,13);
+assert(added.every(t=>!String(t.sourceUrl||'').includes('chatgpt.com/library')));
+assert(added.every(t=>context.window.TFKP_SYNC_IDS.tasks.includes(t.id)));
+for(const t of added.filter(t=>t.figurePng)){assert.match(t.figurePng,/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/);assert.equal(Buffer.from(t.figurePng.split(',')[1],'base64').subarray(0,8).toString('hex'),'89504e470d0a1a0a');}
+assert.equal(reviewed.length, 522);
 for (const t of reviewed) {
   assert(t.primaryTopic && t.topics.includes(t.primaryTopic) && t.subtopics.length, t.id + ': taxonomy');
   assert(Number.isInteger(t.difficulty) && t.difficulty >= 1 && t.difficulty <= 5, t.id + ': difficulty');
@@ -95,7 +103,7 @@ for (const t of reviewed) {
   assert(!/TODO|PLACEHOLDER|решение неполное|по рукописной сверке|далее очевидно/i.test(t.solution), t.id + ': placeholder');
   if (t.primaryTopic === 'Ряды Лорана и Тейлора') assert(t.laurentAudit && Number.isFinite(t.laurentAudit.maxRelativeError), t.id + ': Laurent check');
 }
-assert.equal(reviewed.filter(t => t.primaryTopic === 'Ряды Лорана и Тейлора').length, 80);
+assert.equal(reviewed.filter(t => t.primaryTopic === 'Ряды Лорана и Тейлора').length, 83);
 assert.equal(reviewed.filter(t => t.statementVerification === 'needs-review').length, 1);
 assert.equal(reviewed.find(t => t.id === 'kolesnikova-2016-example-2-3').answer.includes('frac13'), true);
 
@@ -111,7 +119,7 @@ function boot({mobile = false, hash = '', search = '', extraTask = false} = {}) 
     if (!nodes.has(id)) nodes.set(id, {id, value: '', innerHTML: '', dataset: {}, addEventListener() {}, focus() {}, setSelectionRange() {}});
     return nodes.get(id);
   };
-  if (extraTask) ctx.window.TFKP_EXTRA_TASKS.push({...reviewed[0], id: 'qa-501-pagination', title: 'QA 501'});
+  if (extraTask) ctx.window.TFKP_EXTRA_TASKS.push({...reviewed[0], id: 'qa-523-pagination', title: 'QA 523'});
   ctx.window.matchMedia = () => ({matches: mobile});
   ctx.window.addEventListener = () => {};
   ctx.document = {activeElement: null, getElementById: node, querySelector: sel => node(sel.slice(1)), querySelectorAll: () => [], createElement: () => ({click() {}})};
@@ -129,15 +137,15 @@ function boot({mobile = false, hash = '', search = '', extraTask = false} = {}) 
   return {ctx, nodes, run: code => vm.runInContext(code, ctx)};
 }
 const {ctx, nodes, run} = boot();
-assert.equal(run('TASKS.length'), 500);
+assert.equal(run('TASKS.length'), 522);
 assert.equal(run(`learningStatus('${oldId}')`), 'solved-self');
 assert.equal(run(`p('${oldId}').starred`), true);
-assert.equal(run('TASKS.filter(isVerified).length'), 499);
+assert.equal(run('TASKS.filter(isVerified).length'), 521);
 assert.equal(run('isVerified({statementPretty:"pretty"})'), false, 'pretty statement is not proof');
 for (const field of ['statementVerification', 'answerVerification', 'solutionVerification']) {
   assert.equal(run(`isVerified({...TASKS.find(isVerified),${field}:'needs-review'})`), false);
 }
-for (const [filter, value, count] of [['kind','textbook',33],['kind','oral',20],['kind','semester',447],['quality','verified',499],['quality','statement',1],['quality','answer',0],['quality','solution',0]]) {
+for (const [filter, value, count] of [['kind','textbook',36],['kind','oral',39],['kind','semester',447],['quality','verified',521],['quality','statement',1],['quality','answer',0],['quality','solution',0]]) {
   run('resetFilters()');
   assert.equal(run(`state.${filter}=${JSON.stringify(value)};filteredTasks().length`), count, filter + value);
 }
@@ -197,18 +205,25 @@ assert(linked.nodes.get('app').innerHTML.includes('data-part="answer" open'));
 assert.equal(linked.run(`learningStatus('${linkedId}')`), 'viewed');
 assert.match(run('mdish("**bold** <img src=x onerror=alert(1)>")'), /<strong>bold<\/strong> &lt;img/);
 assert(!run('mdish("**<script>bad</script>**")').includes('<script>'));
+const newLinked = boot({hash:'#task=oral-2007-2008-n39'});
+assert.equal(newLinked.run('state.activeId'),'oral-2007-2008-n39');
+assert(newLinked.nodes.get('app').innerHTML.includes('Рисунок к решению'));
+assert(!/<details[^>]*class="learning-block"[^>]*\sopen(?:\s|>)/.test(newLinked.nodes.get('app').innerHTML),'new answers hidden by default');
+newLinked.run("revealAll('oral-2007-2008-n39')");
+assert(newLinked.nodes.get('app').innerHTML.includes('data-part="solution" open'));
+assert(newLinked.run('renderTaskDiagram({figurePng:"javascript:alert(1)"})')==='');
 const mobile = boot({mobile:true});
 assert.equal(mobile.run('state.filtersOpen || state.listOpen'), false);
 const extended = boot({extraTask:true});
-assert.equal(extended.run('TASKS.length'), 501);
+assert.equal(extended.run('TASKS.length'), 523);
 extended.run('state.visibleLimit=550;render()');
-assert(extended.nodes.get('app').innerHTML.includes('QA 501'), '501st task remains accessible');
+assert(extended.nodes.get('app').innerHTML.includes('QA 523'), '523rd task remains accessible');
 for (const t of reviewed.filter(t=>t.diagram)) {
   const output = run(`renderTaskDiagram(TASKS.find(t=>t.id===${JSON.stringify(t.id)}))`);
   assert(output.includes('<svg'), t.id + ': missing SVG');
   assert(!/NaN|undefined/.test(output), t.id + ': invalid SVG');
 }
-assert.equal(nodes.get('app').dataset.build, '2027-01-01-v43');
+assert.equal(nodes.get('app').dataset.build, '2027-01-01-v44');
 // A disclosed solution must update the displayed status immediately, including
 // the short solution; a manually closed block stays closed after a rerender.
 const reading=boot({hash:'#task='+encodeURIComponent(linkedId)});
@@ -261,7 +276,7 @@ reading.run(`revealAll('${linkedId}');setLearningStatus('${linkedId}','not-start
 assert.equal(reading.run(`learningStatus('${linkedId}')`),'not-started');
 reading.run(`onDisclosureToggle({dataset:{task:'${linkedId}',part:'short'},open:false});onDisclosureToggle({dataset:{task:'${linkedId}',part:'short'},open:true})`);
 assert.equal(reading.run(`learningStatus('${linkedId}')`),'viewed');
-console.log('Catalog and app OK: 500 solved tasks, quality/taxonomy/all filters, full variants, training, 501 pagination, deep links, safe rendering, migration/export/import/reload, SVGs');
+console.log('Catalog and app OK: 522 solved tasks, quality/taxonomy/all filters, full variants, training, 523 pagination, deep links, safe rendering, migration/export/import/reload, SVGs');
 
 
 // Global notation and exact-power collection are final-catalogue guarantees.
@@ -279,18 +294,18 @@ assert.equal(collections.run('filteredTasks()[0].id'),oldId);
 assert(collections.nodes.get('app').innerHTML.includes('id="stat-solved"'));
 assert.equal(collections.run('state.listOpen'),true);
 collections.run(`showCollection('unsolved')`);
-assert.equal(collections.run('filteredTasks().length'),499);
+assert.equal(collections.run('filteredTasks().length'),521);
 assert(collections.run(`filteredTasks().some(t=>t.id==='${linkedId}')`),'viewed task is still unsolved');
 collections.run(`showCollection('all');state.groupBy='completion'`);
 assert.equal(collections.run(`taskGroups(filteredTasks())[0].key`),'Решённые');
 assert.equal(collections.run(`taskGroups(filteredTasks())[0].tasks.length`),1);
-assert.equal(collections.run(`taskGroups(filteredTasks())[1].tasks.length`),499);
-collections.run(`state.visibleLimit=500;render()`);
-assert.equal((collections.nodes.get('app').innerHTML.match(/class="task-row /g)||[]).length,500,'grouping retains every task');
+assert.equal(collections.run(`taskGroups(filteredTasks())[1].tasks.length`),521);
+collections.run(`state.visibleLimit=522;render()`);
+assert.equal((collections.nodes.get('app').innerHTML.match(/class="task-row /g)||[]).length,522,'grouping retains every task');
 for(const mode of ['learning','topic','none']){
  collections.run(`state.groupBy='${mode}'`);
- assert.equal(collections.run(`taskGroups(filteredTasks()).flatMap(g=>g.tasks).length`),500);
- assert.equal(collections.run(`new Set(taskGroups(filteredTasks()).flatMap(g=>g.tasks.map(t=>t.id))).size`),500);
+ assert.equal(collections.run(`taskGroups(filteredTasks()).flatMap(g=>g.tasks).length`),522);
+ assert.equal(collections.run(`new Set(taskGroups(filteredTasks()).flatMap(g=>g.tasks.map(t=>t.id))).size`),522);
 }
 collections.run(`resetSolvedProgress()`);
 assert.equal(collections.run(`TASKS.filter(t=>p(t.id).solved).length`),0);
@@ -330,7 +345,7 @@ assert.equal(boot().run(`learningStatus('${linkedId}')`),'not-started');
 unsolve.run(`showCollection('ambiguous')`);
 assert.equal(unsolve.run('filteredTasks().length'),1);
 assert.equal(unsolve.run('filteredTasks()[0].id'),'2008-2009-осень-v82-n5');
-assert.match(unsolve.nodes.get('app').innerHTML,/499 полностью проверенных \+ 1 с разобранной неоднозначностью = 500/);
+assert.match(unsolve.nodes.get('app').innerHTML,/521 полностью проверенных \+ 1 с разобранной неоднозначностью = 522/);
 assert.match(unsolve.nodes.get('app').innerHTML,/Оба непрерывных выбора полностью разобраны/);
-console.log('New status and quality UI OK: explicit unsolved action, hidden answers, retained star, reload, 499 + 1 = 500');
+console.log('New status and quality UI OK: explicit unsolved action, hidden answers, retained star, reload, 521 + 1 = 522');
 

@@ -6,5 +6,6 @@
                  ...Array.from({length:32},(_,index)=>"tickets2026-"+(index+1)));
  ids.topics.push(...Array.from({length:37},(_,index)=>"topics2027-"+(index+1)),
                  ...Array.from({length:32},(_,index)=>"tickets2027-"+(index+1)));
+ ids.tasks.push(...["oral-2007-2008-n2", "oral-2007-2008-n4", "oral-2007-2008-n6", "oral-2007-2008-n8", "oral-2007-2008-n10", "oral-2007-2008-n12", "oral-2007-2008-n14", "oral-2007-2008-n16", "oral-2007-2008-n24", "oral-2007-2008-n26", "oral-2007-2008-n30", "oral-2007-2008-n34", "oral-2007-2008-n36", "oral-2007-2008-n39", "oral-2007-2008-n41", "oral-2007-2008-n43", "oral-2007-2008-n45", "oral-2007-2008-n48", "oral-2007-2008-n50", "samarova-maximum-n1", "samarova-maximum-n2", "samarova-dirichlet-n1"]);
  if(typeof module!=="undefined")module.exports=ids;else window.TFKP_SYNC_IDS=ids;
 })();
